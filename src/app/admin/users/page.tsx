@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { CustomSelect } from "@/components/ui/CustomSelect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { CustomerUser } from "@/types/users";
 
 import { cn } from "@/lib/utils";
@@ -10,11 +13,14 @@ import { api } from "@/lib/api";
 
 export default function AdminUsersPage() {
   const [customers, setCustomers] = useState<CustomerUser[]>([]);
+  const [totalRecords, setTotalRecords] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // Filters & Search
   const [searchTerm, setSearchTerm] = useState("");
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [dateFilter, setDateFilter] = useState<string>("ALL");
 
@@ -22,89 +28,90 @@ export default function AdminUsersPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
 
-  // Load customers from backend with demo fallback
-  const loadCustomers = () => {
+  // Suspension Modal state
+  const [statusTarget, setStatusTarget] = useState<CustomerUser | null>(null);
+  const [suspendReason, setSuspendReason] = useState("");
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Load customers directly from backend database
+  const loadCustomers = useCallback(() => {
     setIsLoading(true);
     setError(null);
 
-    api.users.list({ limit: 100 })
+    api.users
+      .list({
+        page: currentPage,
+        limit: pageSize,
+        ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+        ...(statusFilter !== "ALL" ? { status: statusFilter } : {}),
+        ...(dateFilter !== "ALL" ? { dateRange: dateFilter } : {}),
+      })
       .then((res) => {
-        if (res?.data && res.data.length > 0) {
-          setCustomers(res.data);
-        } else {
-          setCustomers([]);
-        }
+        const rows = Array.isArray(res?.data) ? res.data : [];
+        setCustomers(rows);
+        setTotalRecords(typeof res?.total === "number" ? res.total : rows.length);
+        setTotalPages(typeof res?.totalPages === "number" ? res.totalPages : Math.max(1, Math.ceil(rows.length / pageSize)));
       })
       .catch(() => {
         setError("Failed to load customer directory.");
         setCustomers([]);
+        setTotalRecords(0);
+        setTotalPages(1);
       })
       .finally(() => {
         setIsLoading(false);
       });
-  };
+  }, [currentPage, pageSize, debouncedSearch, statusFilter, dateFilter]);
 
   useEffect(() => {
     loadCustomers();
-  }, []);
-
-  // Filter logic
-  const filteredCustomers = useMemo(() => {
-    return customers.filter((customer) => {
-      if (searchTerm.trim()) {
-        const query = searchTerm.toLowerCase().trim();
-        const matchesName = customer.name.toLowerCase().includes(query);
-        const matchesEmail = customer.email.toLowerCase().includes(query);
-        const matchesPhone = customer.phone.toLowerCase().includes(query);
-        const matchesId = customer.customerNumber.toLowerCase().includes(query);
-        if (!matchesName && !matchesEmail && !matchesPhone && !matchesId) {
-          return false;
-        }
-      }
-
-      if (statusFilter !== "ALL" && customer.status !== statusFilter) {
-        return false;
-      }
-
-      if (dateFilter !== "ALL") {
-        const regDate = new Date(customer.registrationDate);
-        const now = new Date();
-        const diffDays = (now.getTime() - regDate.getTime()) / (1000 * 3600 * 24);
-
-        if (dateFilter === "TODAY" && diffDays > 1) return false;
-        if (dateFilter === "7_DAYS" && diffDays > 7) return false;
-        if (dateFilter === "30_DAYS" && diffDays > 30) return false;
-      }
-
-      return true;
-    });
-  }, [customers, searchTerm, statusFilter, dateFilter]);
+  }, [loadCustomers]);
 
   // Reset page when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, statusFilter, dateFilter]);
-
-  // Pagination calculations
-  const totalRecords = filteredCustomers.length;
-  const totalPages = Math.ceil(totalRecords / pageSize) || 1;
-  const paginatedCustomers = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredCustomers.slice(start, start + pageSize);
-  }, [filteredCustomers, currentPage, pageSize]);
+  }, [debouncedSearch, statusFilter, dateFilter]);
 
   const clearFilters = () => {
     setSearchTerm("");
     setStatusFilter("ALL");
     setDateFilter("ALL");
+    setCurrentPage(1);
+  };
+
+  const handleConfirmAccountStatus = async () => {
+    if (!statusTarget) return;
+    setUpdatingStatus(true);
+    const nextStatus = statusTarget.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
+    try {
+      await api.users.updateStatus(statusTarget.id, {
+        status: nextStatus,
+        reason: nextStatus === "SUSPENDED" ? suspendReason.trim() || "Suspended by Admin" : "Reactivated by Admin",
+      });
+      setCustomers((prev) =>
+        prev.map((c) => (c.id === statusTarget.id ? { ...c, status: nextStatus } : c))
+      );
+      setToastMsg(
+        `${statusTarget.name} has been ${nextStatus === "SUSPENDED" ? "suspended" : "reactivated"}.`
+      );
+      setTimeout(() => setToastMsg(null), 4000);
+      setStatusTarget(null);
+      setSuspendReason("");
+    } catch (err: any) {
+      setToastMsg(err?.message || "Failed to update user account status.");
+      setTimeout(() => setToastMsg(null), 4000);
+    } finally {
+      setUpdatingStatus(false);
+    }
   };
 
   const handleExportCSV = () => {
-    if (!filteredCustomers.length) return;
+    if (!customers.length) return;
     const escapeCsv = (val: string) => `"${String(val || "").replace(/"/g, '""')}"`;
     const csvContent =
       "Customer ID,Name,Email,Phone,Registration Date,Status\n" +
-      filteredCustomers
+      customers
         .map((c) =>
           [
             escapeCsv(c.customerNumber),
@@ -156,7 +163,7 @@ export default function AdminUsersPage() {
           <button
             type="button"
             onClick={handleExportCSV}
-            disabled={isLoading || filteredCustomers.length === 0}
+            disabled={isLoading || customers.length === 0}
             className="h-9 px-3 rounded-[8px] bg-white border border-[#E4E0DB] text-[#111111] hover:bg-[#F7F7F5] transition-colors flex items-center gap-1.5 text-xs font-medium shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <span className="material-symbols-outlined text-[18px] text-[#6B6667]">download</span>
@@ -169,51 +176,37 @@ export default function AdminUsersPage() {
       <div className="bg-white border border-[#E4E0DB] rounded-[10px] p-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
           {/* Search Input */}
-          <div className="relative w-full sm:w-72">
-            <span className="material-symbols-outlined absolute left-3 top-2.5 text-[#6B6667] text-[18px] pointer-events-none">
-              search
-            </span>
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search name, email, phone, ID..."
-              className="w-full h-9 pl-9 pr-3 bg-[#F7F7F5] text-xs text-[#111111] placeholder:text-[#6B6667]/60 rounded-[8px] border border-[#E4E0DB] focus:bg-white focus:outline-none focus:border-[#FF5A1F] focus:ring-1 focus:ring-[#FF5A1F] transition-all font-normal"
-            />
-          </div>
+          <SearchInput
+            value={searchTerm}
+            onChange={setSearchTerm}
+            placeholder="Search customer by name, email, phone, or ID..."
+            className="w-full sm:w-80"
+          />
 
           {/* Status Dropdown */}
-          <div className="relative">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 bg-[#F7F7F5] text-xs text-[#111111] rounded-[8px] border border-[#E4E0DB] appearance-none focus:outline-none focus:border-[#FF5A1F] cursor-pointer font-medium"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="ACTIVE">Active</option>
-              <option value="SUSPENDED">Suspended</option>
-            </select>
-            <span className="material-symbols-outlined absolute right-2.5 top-2.5 text-[#6B6667] pointer-events-none text-[16px]">
-              expand_more
-            </span>
-          </div>
+          <CustomSelect
+            value={statusFilter}
+            onChange={setStatusFilter}
+            ariaLabel="Filter customers by status"
+            options={[
+              { value: "ALL", label: "All Statuses" },
+              { value: "ACTIVE", label: "Active" },
+              { value: "SUSPENDED", label: "Suspended" },
+            ]}
+          />
 
           {/* Registration Date Dropdown */}
-          <div className="relative">
-            <select
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 bg-[#F7F7F5] text-xs text-[#111111] rounded-[8px] border border-[#E4E0DB] appearance-none focus:outline-none focus:border-[#FF5A1F] cursor-pointer font-medium"
-            >
-              <option value="ALL">All Time</option>
-              <option value="TODAY">Registered Today</option>
-              <option value="7_DAYS">Last 7 Days</option>
-              <option value="30_DAYS">Last 30 Days</option>
-            </select>
-            <span className="material-symbols-outlined absolute right-2.5 top-2.5 text-[#6B6667] pointer-events-none text-[16px]">
-              expand_more
-            </span>
-          </div>
+          <CustomSelect
+            value={dateFilter}
+            onChange={setDateFilter}
+            ariaLabel="Filter customers by registration date"
+            options={[
+              { value: "ALL", label: "All Time" },
+              { value: "TODAY", label: "Registered Today" },
+              { value: "7_DAYS", label: "Last 7 Days" },
+              { value: "30_DAYS", label: "Last 30 Days" },
+            ]}
+          />
 
           {(searchTerm || statusFilter !== "ALL" || dateFilter !== "ALL") && (
             <button
@@ -228,7 +221,7 @@ export default function AdminUsersPage() {
         </div>
 
         <div className="text-right text-[#6B6667] text-xs">
-          Showing <span className="font-semibold text-[#111111]">{filteredCustomers.length}</span> customers
+          Showing <span className="font-semibold text-[#111111]">{customers.length}</span> of {totalRecords} customers
         </div>
       </div>
 
@@ -265,7 +258,7 @@ export default function AdminUsersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E4E0DB] text-[13px] text-[#111111]">
-                {paginatedCustomers.length === 0 ? (
+                {customers.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="px-4 py-12 text-center text-[#6B6667]">
                       <p className="font-medium text-[#111111]">No customers found</p>
@@ -273,7 +266,7 @@ export default function AdminUsersPage() {
                     </td>
                   </tr>
                 ) : (
-                  paginatedCustomers.map((customer) => (
+                  customers.map((customer) => (
                     <tr key={customer.id} className="h-12 hover:bg-[#F7F7F5]/50 transition-colors">
                       <td className="px-4 sm:px-5 py-0 font-mono text-xs font-medium text-[#111111] whitespace-nowrap">
                         <Link href={`/admin/users/${customer.id}`} className="hover:text-[#FF5A1F]">
@@ -314,13 +307,30 @@ export default function AdminUsersPage() {
                         <StatusBadge status={customer.status} variant="user" />
                       </td>
                       <td className="px-4 sm:px-5 py-0 text-right whitespace-nowrap">
-                        <Link
-                          href={`/admin/users/${customer.id}`}
-                          className="text-xs font-medium text-[#FF5A1F] hover:text-[#D94B17] hover:bg-[#FFF0E8] px-2 py-0.5 rounded transition-colors inline-flex items-center gap-0.5"
-                        >
-                          <span>View</span>
-                          <span className="material-symbols-outlined text-[13px]">arrow_forward</span>
-                        </Link>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStatusTarget(customer);
+                              setSuspendReason("");
+                            }}
+                            className={cn(
+                              "text-xs font-medium px-2 py-0.5 rounded border transition-colors",
+                              customer.status === "ACTIVE"
+                                ? "text-[#DA1E28] border-[#FECACA] bg-[#FEF2F2] hover:bg-[#DA1E28] hover:text-white"
+                                : "text-[#20885A] border-[#A7F3D0] bg-[#ECFDF5] hover:bg-[#20885A] hover:text-white"
+                            )}
+                          >
+                            {customer.status === "ACTIVE" ? "Suspend" : "Activate"}
+                          </button>
+                          <Link
+                            href={`/admin/users/${customer.id}`}
+                            className="text-xs font-medium text-[#FF5A1F] hover:text-[#D94B17] hover:bg-[#FFF0E8] px-2 py-0.5 rounded transition-colors inline-flex items-center gap-0.5"
+                          >
+                            <span>View</span>
+                            <span className="material-symbols-outlined text-[13px]">arrow_forward</span>
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -377,6 +387,68 @@ export default function AdminUsersPage() {
           </div>
         )}
       </div>
+
+      {toastMsg && (
+        <div className="fixed bottom-6 right-6 z-50 bg-[#111111] text-white px-4 py-3 rounded-[8px] shadow-lg flex items-center gap-3 border border-[#333333] text-xs">
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {statusTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-[12px] max-w-md w-full p-5 space-y-4 border border-[#E4E0DB] shadow-xl">
+            <h3 className="text-sm font-semibold text-[#111111]">
+              {statusTarget.status === "ACTIVE" ? "Suspend Customer Account" : "Reactivate Customer Account"}
+            </h3>
+            <p className="text-xs text-[#6B6667]">
+              {statusTarget.status === "ACTIVE"
+                ? `Suspending ${statusTarget.name} (${statusTarget.customerNumber}) will prevent them from placing orders or accessing their account.`
+                : `Reactivating ${statusTarget.name} (${statusTarget.customerNumber}) will restore full marketplace access.`}
+            </p>
+            {statusTarget.status === "ACTIVE" && (
+              <div>
+                <label className="block text-[11px] font-medium text-[#111111] mb-1">
+                  Suspension Reason (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={suspendReason}
+                  onChange={(e) => setSuspendReason(e.target.value)}
+                  placeholder="e.g. Policy violation or suspicious activity"
+                  className="w-full h-9 px-3 rounded-[8px] border border-[#E4E0DB] bg-[#F7F7F5] text-xs text-[#111111] focus:bg-white focus:border-[#FF5A1F] outline-none"
+                />
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setStatusTarget(null)}
+                disabled={updatingStatus}
+                className="h-9 px-3.5 rounded-[8px] border border-[#E4E0DB] text-xs font-medium text-[#6B6667] hover:bg-[#F7F7F5]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmAccountStatus}
+                disabled={updatingStatus}
+                className={cn(
+                  "h-9 px-4 rounded-[8px] text-xs font-medium text-white transition-colors disabled:opacity-50",
+                  statusTarget.status === "ACTIVE"
+                    ? "bg-[#DA1E28] hover:bg-[#B0161E]"
+                    : "bg-[#20885A] hover:bg-[#166534]"
+                )}
+              >
+                {updatingStatus
+                  ? "Updating..."
+                  : statusTarget.status === "ACTIVE"
+                    ? "Confirm Suspend"
+                    : "Confirm Activate"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

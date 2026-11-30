@@ -16,6 +16,9 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { HubMapPicker } from "@/components/admin/HubMapPicker";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import type {
   CreateDarkStoreHubInput,
   DarkStoreHub,
@@ -50,6 +53,7 @@ export default function AdminHubsPage() {
   const [apiError, setApiError] = useState<string | null>(null);
   const [includeInactive, setIncludeInactive] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingHub, setEditingHub] = useState<DarkStoreHub | null>(null);
@@ -57,6 +61,7 @@ export default function AdminHubsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [selectedHubId, setSelectedHubId] = useState<string | null>(null);
 
   const [toast, setToast] = useState<{ text: string; type: "success" | "error" } | null>(null);
 
@@ -70,7 +75,10 @@ export default function AdminHubsPage() {
       setLoading(true);
       setApiError(null);
       try {
-        const res = await api.hubs.list(withInactive);
+        const res = await api.hubs.list({
+          includeInactive: withInactive,
+          ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+        });
         const rows = Array.isArray(res?.data) ? res.data : [];
         setHubs(rows);
         if (showRefreshToast) {
@@ -87,7 +95,7 @@ export default function AdminHubsPage() {
         setLoading(false);
       }
     },
-    []
+    [debouncedSearch]
   );
 
   useEffect(() => {
@@ -269,7 +277,7 @@ export default function AdminHubsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-[1440px] mx-auto">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1440px] w-full mx-auto">
       {toast && (
         <div
           role="status"
@@ -335,16 +343,12 @@ export default function AdminHubsPage() {
 
       {/* Filter Bar */}
       <section className="bg-white p-3 rounded-[10px] border border-[#E4E0DB] flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-        <div className="relative w-full max-w-md">
-          <Search className="w-4 h-4 text-[#6B6667] absolute left-3 top-2.5 pointer-events-none" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search hubs by name, locality, or address..."
-            className="w-full h-9 pl-9 pr-3 rounded-[8px] border border-[#E4E0DB] bg-white text-[#111111] text-xs focus:border-[#FF5A1F] outline-none placeholder:text-[#6B6667]"
-          />
-        </div>
+        <SearchInput
+          value={searchTerm}
+          onChange={setSearchTerm}
+          placeholder="Search hubs by name, locality, or address..."
+          className="w-full max-w-md"
+        />
 
         <label className="inline-flex items-center gap-2 text-xs text-[#111111] cursor-pointer">
           <input
@@ -356,6 +360,15 @@ export default function AdminHubsPage() {
           <span>Include inactive hubs</span>
         </label>
       </section>
+
+      {/* Live Dark Store Map Overview */}
+      <HubMapPicker
+        mode="overview"
+        hubs={filteredHubs}
+        selectedHubId={selectedHubId}
+        onSelectHub={(hub) => setSelectedHubId(hub.id)}
+        onEditHub={openEditModal}
+      />
 
       {/* Hubs Table */}
       <section className="bg-white rounded-[10px] border border-[#E4E0DB] overflow-hidden shadow-2xs">
@@ -394,7 +407,15 @@ export default function AdminHubsPage() {
                   const isActive = hub.isActive !== false;
                   const isBusy = busyId === hub.id;
                   return (
-                    <tr key={hub.id} className="h-14 hover:bg-[#F7F7F5]/60">
+                    <tr
+                      key={hub.id}
+                      onClick={() => setSelectedHubId(hub.id)}
+                      className={`h-14 cursor-pointer transition-colors ${
+                        selectedHubId === hub.id
+                          ? "bg-[#FFF0E8]/60"
+                          : "hover:bg-[#F7F7F5]/60"
+                      }`}
+                    >
                       <td className="py-2.5 pl-4 pr-3">
                         <div className="flex items-center gap-2 font-medium text-[#111111]">
                           <Warehouse className="w-3.5 h-3.5 text-[#FF5A1F] shrink-0" />
@@ -485,7 +506,7 @@ export default function AdminHubsPage() {
         >
           <form
             onSubmit={handleSubmit}
-            className="bg-white rounded-[12px] max-w-lg w-full p-6 space-y-4 border border-[#E4E0DB] shadow-lg"
+            className="bg-white rounded-[12px] max-w-2xl max-h-[90vh] overflow-y-auto w-full p-6 space-y-4 border border-[#E4E0DB] shadow-lg"
           >
             <div className="flex items-center justify-between pb-3 border-b border-[#E4E0DB]">
               <h2 className="text-[15px] font-semibold text-[#111111]">
@@ -556,6 +577,23 @@ export default function AdminHubsPage() {
                   }
                   placeholder="Full warehouse street address"
                   className="w-full h-9 px-3 rounded-[8px] border border-[#E4E0DB] bg-[#F7F7F5] focus:bg-white focus:border-[#FF5A1F] outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <HubMapPicker
+                  mode="picker"
+                  lat={formState.lat}
+                  lng={formState.lng}
+                  onPinChange={({ lat, lng, locality, address }) =>
+                    setFormState((prev) => ({
+                      ...prev,
+                      lat,
+                      lng,
+                      locality: locality ?? prev.locality,
+                      address: address ?? prev.address,
+                    }))
+                  }
                 />
               </div>
 

@@ -29,6 +29,8 @@ export function OnboardVendorModal({
   const [initialPassword, setInitialPassword] = useState("");
   const [operatingHub, setOperatingHub] = useState("Bandra West Node");
   const [category, setCategory] = useState("Women Ethnic");
+  const [assignedRole, setAssignedRole] = useState("Vendor Boutique Manager");
+  const [availableRoles, setAvailableRoles] = useState<Array<{ id: string; name: string }>>([]);
 
   // Category commissions: categoryId -> commission %
   const [categories, setCategories] = useState<CategoryOption[]>([]);
@@ -74,6 +76,21 @@ export function OnboardVendorModal({
         setCommissions({});
         setError(err?.message || "Failed to load categories from backend. Please retry.");
       });
+    api.userAccess
+      .listRoles()
+      .then((res: any) => {
+        const rows = Array.isArray(res?.data) ? res.data : [];
+        if (rows.length > 0) {
+          setAvailableRoles(rows);
+          const defaultVendorRole =
+            rows.find((r: any) => r.slug === "vendor-boutique-manager" || r.name === "Vendor Boutique Manager") ||
+            rows[0];
+          if (defaultVendorRole) {
+            setAssignedRole(defaultVendorRole.name);
+          }
+        }
+      })
+      .catch(() => {});
   }, [isOpen]);
 
   const handleApplyBulkCommission = () => {
@@ -123,6 +140,7 @@ export function OnboardVendorModal({
         address: address.trim(),
         operatingHub,
         category,
+        role: assignedRole,
         categoryCommissions,
         ...(initialPassword.trim() ? { password: initialPassword.trim() } : {}),
       };
@@ -378,6 +396,25 @@ export function OnboardVendorModal({
                     placeholder="e.g. Vendor@1234 (visible to you on creation)"
                     className="w-full h-9 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
                   />
+                </div>
+                <div>
+                  <label className="block font-medium text-[#111111] mb-1">
+                    Access Role (Roles &amp; Permissions)
+                  </label>
+                  <select
+                    value={assignedRole}
+                    onChange={(e) => setAssignedRole(e.target.value)}
+                    className="w-full h-9 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
+                  >
+                    {(availableRoles.length > 0
+                      ? availableRoles
+                      : [{ id: "vendor-boutique-manager", name: "Vendor Boutique Manager" }]
+                    ).map((roleObj) => (
+                      <option key={roleObj.id} value={roleObj.name}>
+                        {roleObj.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
             </div>

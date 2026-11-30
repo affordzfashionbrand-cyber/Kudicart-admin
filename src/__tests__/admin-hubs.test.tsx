@@ -75,12 +75,14 @@ describe("Admin Dark Store Hubs CRUD", () => {
     render(<AdminHubsPage />);
 
     expect(await screen.findByText("Andheri West Hub")).toBeInTheDocument();
-    expect(listSpy).toHaveBeenCalledWith(true);
+    expect(listSpy).toHaveBeenCalledWith({ includeInactive: true });
+    expect(screen.getByTestId("hubs-overview-map")).toBeInTheDocument();
 
     // Create hub
     await user.click(screen.getByRole("button", { name: /add dark store hub/i }));
+    expect(screen.getByTestId("hub-picker-map")).toBeInTheDocument();
     await user.type(screen.getByLabelText(/hub name/i), "Bandra Dark Store 01");
-    await user.type(screen.getByLabelText(/locality/i), "Bandra West");
+    await user.type(screen.getByLabelText(/^locality$/i), "Bandra West");
     await user.type(screen.getByLabelText(/street address/i), "42 Hill Road, Mumbai");
     await user.type(screen.getByLabelText(/latitude/i), "19.0596");
     await user.type(screen.getByLabelText(/longitude/i), "72.8295");

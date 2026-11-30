@@ -3,6 +3,9 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { CustomSelect } from "@/components/ui/CustomSelect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { VendorBoutique } from "@/types/vendors";
 import { api } from "@/lib/api";
 import { OnboardVendorModal } from "@/components/admin/OnboardVendorModal";
@@ -50,6 +53,7 @@ export default function AdminVendorsPage() {
 
   // Filters & Search
   const [searchTerm, setSearchTerm] = useState("");
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
   const [statusTab, setStatusTab] = useState<"ALL" | "ACTIVE" | "PENDING" | "SUSPENDED">("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [dateFilter, setDateFilter] = useState("ALL");
@@ -65,7 +69,12 @@ export default function AdminVendorsPage() {
     setLoading(true);
     setApiError(null);
     api.vendors
-      .list({ limit: 100 })
+      .list({
+        limit: 100,
+        ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+        ...(statusTab !== "ALL" ? { status: statusTab } : {}),
+        ...(categoryFilter !== "ALL" ? { category: categoryFilter } : {}),
+      })
       .then((res) => {
         setVendors(Array.isArray(res?.data) ? res.data : []);
       })
@@ -78,7 +87,7 @@ export default function AdminVendorsPage() {
       .finally(() => {
         setLoading(false);
       });
-  }, []);
+  }, [debouncedSearch, statusTab, categoryFilter]);
 
   useEffect(() => {
     loadVendors();
@@ -329,53 +338,35 @@ export default function AdminVendorsPage() {
       <div className="bg-white border border-[#E4E0DB] rounded-[10px] p-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
           {/* Search Input */}
-          <div className="relative w-full sm:w-72">
-            <span className="material-symbols-outlined absolute left-3 top-2.5 text-[#6B6667] text-[18px] pointer-events-none">
-              search
-            </span>
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search boutique name, owner, or email..."
-              className="w-full h-9 pl-9 pr-3 text-xs bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] placeholder:text-[#6B6667]/60 focus:bg-white focus:outline-none focus:border-[#FF5A1F] focus:ring-1 focus:ring-[#FF5A1F] transition-all font-normal"
-            />
-          </div>
+          <SearchInput
+            value={searchTerm}
+            onChange={setSearchTerm}
+            placeholder="Search boutique name, owner, email, or vendor ID..."
+            className="w-full sm:w-80"
+          />
 
           {/* Category Filter */}
-          <div className="relative">
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-xs font-medium text-[#111111] hover:bg-white focus:outline-none focus:border-[#FF5A1F] cursor-pointer appearance-none"
-            >
-              <option value="ALL">All Categories</option>
-              {availableCategories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-            <span className="material-symbols-outlined absolute right-2.5 top-2.5 text-[#6B6667] pointer-events-none text-[16px]">
-              expand_more
-            </span>
-          </div>
+          <CustomSelect
+            value={categoryFilter}
+            onChange={setCategoryFilter}
+            ariaLabel="Filter vendors by category"
+            options={[
+              { value: "ALL", label: "All Categories" },
+              ...availableCategories.map((cat) => ({ value: cat, label: cat })),
+            ]}
+          />
 
           {/* Date Filter */}
-          <div className="relative">
-            <select
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-xs font-medium text-[#111111] hover:bg-white focus:outline-none focus:border-[#FF5A1F] cursor-pointer appearance-none"
-            >
-              <option value="ALL">All Time</option>
-              <option value="7_DAYS">Last 7 Days</option>
-              <option value="30_DAYS">Last 30 Days</option>
-            </select>
-            <span className="material-symbols-outlined absolute right-2.5 top-2.5 text-[#6B6667] pointer-events-none text-[16px]">
-              expand_more
-            </span>
-          </div>
+          <CustomSelect
+            value={dateFilter}
+            onChange={setDateFilter}
+            ariaLabel="Filter vendors by registration date"
+            options={[
+              { value: "ALL", label: "All Time" },
+              { value: "7_DAYS", label: "Last 7 Days" },
+              { value: "30_DAYS", label: "Last 30 Days" },
+            ]}
+          />
 
           {(searchTerm || statusTab !== "ALL" || categoryFilter !== "ALL" || dateFilter !== "ALL") && (
             <button

@@ -32,6 +32,7 @@ const ADMIN_NAVIGATION: NavSection[] = [
     title: "Marketing & CMS",
     items: [
       { name: "Banners Studio", href: "/admin/marketing/banners", icon: "view_carousel" },
+      { name: "Driver Banners", href: "/admin/marketing/driver-banners", icon: "campaign" },
       { name: "Bank Offers", href: "/admin/marketing/offers", icon: "local_offer" },
       { name: "Layout Builder", href: "/admin/marketing/layout-builder", icon: "dashboard_customize" },
     ],
@@ -57,9 +58,8 @@ const ADMIN_NAVIGATION: NavSection[] = [
   {
     title: "System Control",
     items: [
-      { name: "User & Access", href: "/admin/user-access", icon: "admin_panel_settings" },
+      { name: "Roles & Permissions", href: "/admin/user-access", icon: "admin_panel_settings" },
       { name: "Reports", href: "/admin/reports", icon: "analytics" },
-      { name: "Audit", href: "/admin/audit", icon: "history" },
       { name: "Notifications", href: "/admin/notifications", icon: "notifications" },
       { name: "Settings", href: "/admin/settings", icon: "settings" },
     ],

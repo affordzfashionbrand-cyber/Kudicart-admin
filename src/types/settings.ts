@@ -9,19 +9,31 @@ export interface AdminAccountProfile {
   verified: boolean;
 }
 
-export interface WorkspacePreferences {
-  defaultPageSize: number;
-  currencyStandard: string;
-  timestampFormat: "IST" | "UTC";
-  highDensityRows: boolean;
-  audioAlertExceptions: boolean;
+export interface ActiveSessionDetails {
+  sessionId?: string | null;
+  channelStatus: string;
+  authProvider: string;
+  ipAddress: string;
+  deviceLabel: string;
+  userAgent: string;
+  loginAt: string;
+  lastSeenAt: string;
+  isActive: boolean;
+  timestamp: string;
 }
 
-export interface ActiveSessionDetails {
-  gatewayIp: string;
-  networkName: string;
-  sessionInitiated: string;
-  expiresIn: string;
-  clientDevice: string;
-  channelStatus: string;
+export interface AdminSessionHistoryItem {
+  id: string;
+  email: string;
+  role: string;
+  ipAddress: string;
+  deviceLabel: string;
+  userAgent: string;
+  loginAt: string;
+  lastSeenAt: string;
+  logoutAt: string | null;
+  logoutReason: string | null;
+  isActive: boolean;
+  isCurrent: boolean;
+  durationMinutes: number;
 }

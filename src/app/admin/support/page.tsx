@@ -1,12 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import {
   Download,
   RefreshCw,
-  Search,
-  ChevronDown,
   FilterX,
   User,
   Phone,
@@ -17,12 +15,20 @@ import {
   FileText,
   Clock,
   AlertTriangle,
+  Truck,
+  Paperclip,
+  UserCheck,
 } from "lucide-react";
 import { SupportTicketItem, TicketStatus } from "@/types/support";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { CustomSelect } from "@/components/ui/CustomSelect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { formatINR } from "@/lib/utils";
 import { api } from "@/lib/api";
+
+type SupportSourceFilter = "ALL" | "CUSTOMER" | "DRIVER";
 
 export default function AdminSupportPage() {
   const [tickets, setTickets] = useState<SupportTicketItem[]>([]);
@@ -30,8 +36,13 @@ export default function AdminSupportPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [apiError, setApiError] = useState<string | null>(null);
   const [resolutionNotes, setResolutionNotes] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<string>("ALL"); // ALL, OPEN, IN_PROGRESS, RESOLVED
+  const [sourceFilter, setSourceFilter] = useState<SupportSourceFilter>("ALL");
+  const [sourceCounts, setSourceCounts] = useState<{ all: number; customer: number; driver: number } | null>(null);
+  const [adminAssignees, setAdminAssignees] = useState<string[]>([]);
+  const [updatingAssignee, setUpdatingAssignee] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<string>("ALL"); // ALL, OPEN, IN_PROGRESS, RESOLVED, CLOSED
   const [searchTerm, setSearchTerm] = useState<string>("");
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [priorityFilter, setPriorityFilter] = useState<string>("ALL");
   const [assigneeFilter, setAssigneeFilter] = useState<string>("ALL");
@@ -42,37 +53,82 @@ export default function AdminSupportPage() {
     setTimeout(() => setToastMessage(null), 4000);
   };
 
-  const loadTickets = async (showRefreshToast = false) => {
-    setLoading(true);
-    setApiError(null);
-    try {
-      const res = await api.support.list({ limit: 100 });
-      const items = Array.isArray(res?.data) ? res.data : [];
-      setTickets(items);
-      setSelectedTicket((prev) => {
-        if (prev && items.some((t) => t.id === prev.id)) {
-          return items.find((t) => t.id === prev.id) || null;
+  const loadTickets = useCallback(
+    async (showRefreshToast = false) => {
+      setLoading(true);
+      setApiError(null);
+      try {
+        const res = await api.support.list({
+          limit: 100,
+          ...(sourceFilter !== "ALL" ? { source: sourceFilter } : {}),
+          ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+          ...(activeTab !== "ALL" ? { status: activeTab } : {}),
+          ...(categoryFilter !== "ALL" ? { category: categoryFilter } : {}),
+          ...(priorityFilter !== "ALL" ? { priority: priorityFilter } : {}),
+          ...(assigneeFilter !== "ALL" ? { assignee: assigneeFilter } : {}),
+        });
+        const items = Array.isArray(res?.data) ? res.data : [];
+        setTickets(items);
+        setSourceCounts(res?.sourceCounts ?? null);
+        setSelectedTicket((prev) => {
+          if (prev && items.some((t) => t.id === prev.id)) {
+            return items.find((t) => t.id === prev.id) || null;
+          }
+          return items[0] || null;
+        });
+        if (showRefreshToast) {
+          showToast("Support ticket list refreshed from backend.");
         }
-        return items[0] || null;
-      });
-      if (showRefreshToast) {
-        showToast("Support ticket list refreshed from backend.");
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error ? err.message : "Unable to load support tickets from the backend.";
+        setTickets([]);
+        setSourceCounts(null);
+        setSelectedTicket(null);
+        setApiError(message);
+      } finally {
+        setLoading(false);
       }
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Unable to load support tickets from the backend.";
-      setTickets([]);
-      setSelectedTicket(null);
-      setApiError(message);
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [sourceFilter, debouncedSearch, activeTab, categoryFilter, priorityFilter, assigneeFilter]
+  );
 
   useEffect(() => {
-    loadTickets(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (typeof window !== "undefined") {
+      const qsSource = new URLSearchParams(window.location.search).get("source")?.toUpperCase();
+      if (qsSource === "DRIVER" || qsSource === "CUSTOMER") {
+        setSourceFilter(qsSource);
+      }
+    }
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const res = await api.userAccess.listUsers();
+        if (!active || !Array.isArray(res?.data)) return;
+        const names = Array.from(
+          new Set(
+            res.data
+              .filter((u: any) => u.status !== "SUSPENDED" && u.accountType !== "VENDOR")
+              .map((u: any) => String(u.name || u.email || "").trim())
+              .filter(Boolean)
+          )
+        );
+        setAdminAssignees(names);
+      } catch {
+        // Non-blocking fallback when access list isn't mocked or available
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    void loadTickets(false);
+  }, [loadTickets]);
 
   useEffect(() => {
     setResolutionNotes("");
@@ -84,13 +140,26 @@ export default function AdminSupportPage() {
 
   const assigneeOptions = useMemo(() => {
     return Array.from(
-      new Set(
-        tickets
+      new Set([
+        ...adminAssignees,
+        ...tickets
           .map((t) => t.assignee)
-          .filter((a) => Boolean(a) && a.toLowerCase() !== "unassigned")
-      )
+          .filter((a) => Boolean(a) && a.toLowerCase() !== "unassigned"),
+      ])
     ).sort();
-  }, [tickets]);
+  }, [tickets, adminAssignees]);
+
+  const resolvedSourceCounts = useMemo(() => {
+    if (sourceCounts) return sourceCounts;
+    const driverCount = tickets.filter(
+      (t) => t.ticketSource === "DRIVER" || Boolean(t.driverInfo)
+    ).length;
+    return {
+      all: tickets.length,
+      customer: tickets.length - driverCount,
+      driver: driverCount,
+    };
+  }, [sourceCounts, tickets]);
 
   // Tab counts
   const allCount = tickets.length;
@@ -101,6 +170,12 @@ export default function AdminSupportPage() {
 
   const filteredTickets = useMemo(() => {
     return tickets.filter((t) => {
+      const ticketSource =
+        t.ticketSource === "DRIVER" || Boolean(t.driverInfo) ? "DRIVER" : "CUSTOMER";
+      if (sourceFilter !== "ALL" && ticketSource !== sourceFilter) {
+        return false;
+      }
+
       // Tab filter
       if (activeTab !== "ALL" && t.status !== activeTab) {
         return false;
@@ -134,13 +209,31 @@ export default function AdminSupportPage() {
 
       return true;
     });
-  }, [tickets, activeTab, searchTerm, categoryFilter, priorityFilter, assigneeFilter]);
+  }, [tickets, sourceFilter, activeTab, searchTerm, categoryFilter, priorityFilter, assigneeFilter]);
 
   const clearFilters = () => {
+    setSourceFilter("ALL");
     setSearchTerm("");
     setCategoryFilter("ALL");
     setPriorityFilter("ALL");
     setAssigneeFilter("ALL");
+  };
+
+  const handleAssignAgent = async (assigneeValue: string) => {
+    if (!selectedTicket) return;
+    setUpdatingAssignee(true);
+    try {
+      await api.support.updateTicket(selectedTicket.id, { assignee: assigneeValue });
+      setTickets((prev) =>
+        prev.map((t) => (t.id === selectedTicket.id ? { ...t, assignee: assigneeValue } : t))
+      );
+      setSelectedTicket((prev) => (prev ? { ...prev, assignee: assigneeValue } : null));
+      showToast(`Ticket #${selectedTicket.id} assigned to ${assigneeValue}.`, "success");
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Failed to reassign ticket.", "error");
+    } finally {
+      setUpdatingAssignee(false);
+    }
   };
 
   const handleExportCsv = () => {
@@ -208,7 +301,7 @@ export default function AdminSupportPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-[1440px] mx-auto select-none">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1440px] w-full mx-auto select-none">
       {/* Toast Notification */}
       {toastMessage && (
         <div
@@ -235,7 +328,7 @@ export default function AdminSupportPage() {
             Support Tickets
           </h1>
           <p className="text-[13px] text-[#6B6667] mt-1">
-            Track customer inquiries, delivery questions, and order resolution workflows.
+            Connected helpdesk for customer inquiries and delivery partner support tickets.
           </p>
         </div>
 
@@ -271,6 +364,55 @@ export default function AdminSupportPage() {
           </button>
         </div>
       )}
+
+      {/* ================= SECTION 2A: SOURCE QUEUE SWITCHER ================= */}
+      <section className="flex flex-wrap items-center gap-2">
+        {[
+          {
+            id: "ALL" as SupportSourceFilter,
+            label: "All Channels",
+            count: resolvedSourceCounts.all,
+          },
+          {
+            id: "CUSTOMER" as SupportSourceFilter,
+            label: "Customer Support",
+            count: resolvedSourceCounts.customer,
+          },
+          {
+            id: "DRIVER" as SupportSourceFilter,
+            label: "Driver Support",
+            count: resolvedSourceCounts.driver,
+          },
+        ].map((channel) => {
+          const isActive = sourceFilter === channel.id;
+          return (
+            <button
+              key={channel.id}
+              type="button"
+              onClick={() => setSourceFilter(channel.id)}
+              className={`h-8 px-3 rounded-[8px] border text-xs font-medium inline-flex items-center gap-2 transition-colors ${
+                isActive
+                  ? "bg-[#111111] text-white border-[#111111]"
+                  : "bg-white text-[#111111] border-[#E4E0DB] hover:bg-[#F7F7F5]"
+              }`}
+            >
+              {channel.id === "DRIVER" ? (
+                <Truck className="w-3.5 h-3.5" />
+              ) : channel.id === "CUSTOMER" ? (
+                <User className="w-3.5 h-3.5" />
+              ) : null}
+              <span>{channel.label}</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-[4px] font-mono text-[10px] ${
+                  isActive ? "bg-white/15 text-white" : "bg-[#F4F1EA] text-[#6B6667]"
+                }`}
+              >
+                {channel.count}
+              </span>
+            </button>
+          );
+        })}
+      </section>
 
       {/* ================= SECTION 2: QUEUE STATUS TABS ================= */}
       <nav className="flex items-center border-b border-[#E4E0DB] gap-6 text-xs whitespace-nowrap overflow-x-auto pb-1">
@@ -349,68 +491,50 @@ export default function AdminSupportPage() {
       <section className="bg-white p-3 rounded-[10px] border border-[#E4E0DB] flex flex-wrap items-center justify-between gap-3 shadow-xs">
         <div className="flex flex-1 items-center gap-2.5 min-w-[280px] flex-wrap">
           {/* Keyword Search */}
-          <div className="relative w-full max-w-md">
-            <Search className="w-4 h-4 text-[#6B6667] absolute left-3 top-2.5 pointer-events-none" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search by ticket ID, customer, or order ID..."
-              className="w-full h-9 pl-9 pr-3 rounded-[8px] border border-[#E4E0DB] bg-white text-[#111111] text-xs focus:border-[#FF5A1F] focus:ring-1 focus:ring-[#FF5A1F] outline-none placeholder:text-[#6B6667]"
-            />
-          </div>
+          <SearchInput
+            value={searchTerm}
+            onChange={setSearchTerm}
+            placeholder="Search tickets by ID, customer, order ID, or subject..."
+            className="w-full max-w-md"
+          />
 
           {/* Issue Category Filter */}
-          <div className="relative">
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 rounded-[8px] border border-[#E4E0DB] bg-white font-medium text-xs text-[#111111] hover:bg-[#F7F7F5] focus:border-[#FF5A1F] outline-none appearance-none cursor-pointer"
-            >
-              <option value="ALL">All Categories</option>
-              {categoryOptions.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={categoryFilter}
+            onChange={setCategoryFilter}
+            ariaLabel="Filter support tickets by category"
+            options={[
+              { value: "ALL", label: "All Categories" },
+              ...categoryOptions.map((cat) => ({ value: cat, label: cat })),
+            ]}
+          />
 
           {/* Priority Filter */}
-          <div className="relative">
-            <select
-              value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 rounded-[8px] border border-[#E4E0DB] bg-white font-medium text-xs text-[#111111] hover:bg-[#F7F7F5] focus:border-[#FF5A1F] outline-none appearance-none cursor-pointer"
-            >
-              <option value="ALL">All Priorities</option>
-              <option value="URGENT">Urgent Priority</option>
-              <option value="HIGH">High Priority</option>
-              <option value="MEDIUM">Medium Priority</option>
-              <option value="NORMAL">Normal Priority</option>
-              <option value="LOW">Low Priority</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={priorityFilter}
+            onChange={setPriorityFilter}
+            ariaLabel="Filter support tickets by priority"
+            options={[
+              { value: "ALL", label: "All Priorities" },
+              { value: "URGENT", label: "Urgent Priority" },
+              { value: "HIGH", label: "High Priority" },
+              { value: "MEDIUM", label: "Medium Priority" },
+              { value: "NORMAL", label: "Normal Priority" },
+              { value: "LOW", label: "Low Priority" },
+            ]}
+          />
 
           {/* Assignee Filter */}
-          <div className="relative">
-            <select
-              value={assigneeFilter}
-              onChange={(e) => setAssigneeFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 rounded-[8px] border border-[#E4E0DB] bg-white font-medium text-xs text-[#111111] hover:bg-[#F7F7F5] focus:border-[#FF5A1F] outline-none appearance-none cursor-pointer"
-            >
-              <option value="ALL">All Assignees</option>
-              {assigneeOptions.map((assignee) => (
-                <option key={assignee} value={assignee}>
-                  {assignee}
-                </option>
-              ))}
-              <option value="UNASSIGNED">Unassigned</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={assigneeFilter}
+            onChange={setAssigneeFilter}
+            ariaLabel="Filter support tickets by assignee"
+            options={[
+              { value: "ALL", label: "All Assignees" },
+              ...assigneeOptions.map((assignee) => ({ value: assignee, label: assignee })),
+              { value: "UNASSIGNED", label: "Unassigned" },
+            ]}
+          />
         </div>
 
         {/* Clear Filters Action */}
@@ -434,7 +558,7 @@ export default function AdminSupportPage() {
               <thead>
                 <tr className="h-10 bg-[#F7F7F5] border-b border-[#E4E0DB] text-[#6B6667] text-xs font-medium">
                   <th className="py-2 pl-4 pr-2 font-medium">Ticket ID</th>
-                  <th className="py-2 px-2 font-medium">Customer</th>
+                  <th className="py-2 px-2 font-medium">Requester</th>
                   <th className="py-2 px-2 font-medium">Category / Order</th>
                   <th className="py-2 px-2 font-medium">Status</th>
                   <th className="py-2 px-2 font-medium">Priority</th>
@@ -480,11 +604,22 @@ export default function AdminSupportPage() {
                           <span className="text-[10px] text-[#6B6667]">{tick.timeAgo}</span>
                         </td>
                         <td className="py-2 px-2">
-                          <div className="font-medium text-[#111111] truncate max-w-[120px]">
-                            {tick.customerName}
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-medium text-[#111111] truncate max-w-[110px]">
+                              {tick.customerName}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded-[4px] text-[9px] font-semibold uppercase ${
+                                tick.ticketSource === "DRIVER" || tick.driverInfo
+                                  ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                  : "bg-[#ECFDF5] text-[#20885A]"
+                              }`}
+                            >
+                              {tick.ticketSource === "DRIVER" || tick.driverInfo ? "Driver" : "Customer"}
+                            </span>
                           </div>
-                          <div className="text-[11px] text-[#6B6667] truncate max-w-[120px]">
-                            {tick.customerEmail}
+                          <div className="text-[11px] text-[#6B6667] truncate max-w-[140px]">
+                            {tick.customerEmail || tick.customerPhone}
                           </div>
                         </td>
                         <td className="py-2 px-2 max-w-[180px]">
@@ -574,26 +709,93 @@ export default function AdminSupportPage() {
               </button>
             </div>
 
-            {/* Customer Identity Card */}
+            {/* Requester Identity Card */}
             <div className="p-3 rounded-[8px] bg-[#F7F7F5] border border-[#E4E0DB] space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <User className="w-4 h-4 text-[#6B6667]" />
-                  <strong className="text-[#111111] font-medium">{selectedTicket.customerName}</strong>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  {selectedTicket.ticketSource === "DRIVER" || selectedTicket.driverInfo ? (
+                    <Truck className="w-4 h-4 text-indigo-600 shrink-0" />
+                  ) : (
+                    <User className="w-4 h-4 text-[#6B6667] shrink-0" />
+                  )}
+                  <strong className="text-[#111111] font-medium truncate">
+                    {selectedTicket.customerName}
+                  </strong>
                 </div>
-                <span className="px-1.5 py-0.5 rounded-[4px] bg-[#ECFDF5] text-[#20885A] text-[10px] font-medium">
+                <span
+                  className={`px-1.5 py-0.5 rounded-[4px] text-[10px] font-medium shrink-0 ${
+                    selectedTicket.ticketSource === "DRIVER" || selectedTicket.driverInfo
+                      ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                      : "bg-[#ECFDF5] text-[#20885A]"
+                  }`}
+                >
                   {selectedTicket.customerTier}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-[#6B6667] text-[11px] pt-1.5 border-t border-[#E4E0DB]">
                 <div className="flex items-center gap-1.5">
                   <Phone className="w-3.5 h-3.5" />
-                  <span className="font-mono text-[#111111]">{selectedTicket.customerPhone}</span>
+                  <span className="font-mono text-[#111111]">{selectedTicket.customerPhone || "—"}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5" />
                   <span className="truncate text-[#111111]">{selectedTicket.location}</span>
                 </div>
+              </div>
+              {selectedTicket.driverInfo && (
+                <div className="grid grid-cols-2 gap-2 text-[11px] pt-1.5 border-t border-[#E4E0DB] text-[#6B6667]">
+                  <div>
+                    Vehicle:{" "}
+                    <strong className="text-[#111111] font-medium">
+                      {selectedTicket.driverInfo.vehicleType || "—"}
+                      {selectedTicket.driverInfo.vehicleNumber
+                        ? ` (${selectedTicket.driverInfo.vehicleNumber})`
+                        : ""}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>
+                      KYC:{" "}
+                      <strong className="text-[#111111] font-medium">
+                        {selectedTicket.driverInfo.kycStatus || "PENDING"}
+                      </strong>
+                    </span>
+                    <Link
+                      href={`/admin/delivery-partners/${selectedTicket.driverInfo.id}`}
+                      className="text-[#FF5A1F] font-medium hover:underline"
+                    >
+                      Driver Profile →
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Assignee Controls */}
+            <div className="flex items-center justify-between gap-2 p-2.5 rounded-[8px] bg-white border border-[#E4E0DB] text-xs">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#6B6667]">
+                <UserCheck className="w-3.5 h-3.5 text-[#6B6667]" />
+                <span>Assigned Agent</span>
+              </span>
+              <div className="min-w-[160px]">
+                <CustomSelect
+                  value={selectedTicket.assignee || "Unassigned"}
+                  onChange={(val) => {
+                    if (!updatingAssignee) void handleAssignAgent(val);
+                  }}
+                  ariaLabel="Assign ticket to support agent"
+                  options={[
+                    { value: "Unassigned", label: "Unassigned" },
+                    ...Array.from(
+                      new Set([
+                        ...assigneeOptions,
+                        ...(selectedTicket.assignee && selectedTicket.assignee !== "Unassigned"
+                          ? [selectedTicket.assignee]
+                          : []),
+                      ])
+                    ).map((name) => ({ value: name, label: name })),
+                  ]}
+                />
               </div>
             </div>
 
@@ -637,6 +839,37 @@ export default function AdminSupportPage() {
               </div>
             </div>
 
+            {/* Ticket Attachments */}
+            {Array.isArray(selectedTicket.attachments) && selectedTicket.attachments.length > 0 && (
+              <div className="space-y-1.5 text-xs">
+                <span className="font-medium text-[#6B6667] text-[11px] inline-flex items-center gap-1">
+                  <Paperclip className="w-3 h-3" />
+                  <span>Attachments ({selectedTicket.attachments.length})</span>
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {selectedTicket.attachments.map((att, idx) => (
+                    <a
+                      key={`${att.url}-${idx}`}
+                      href={att.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] border border-[#E4E0DB] bg-[#F7F7F5] hover:bg-[#FFF0E8] text-[11px] text-[#111111]"
+                    >
+                      {att.mediaType === "image" && att.url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={att.url}
+                          alt={att.name || "Attachment"}
+                          className="w-7 h-7 rounded object-cover border border-[#E4E0DB]"
+                        />
+                      ) : null}
+                      <span className="truncate max-w-[140px]">{att.name || `Attachment ${idx + 1}`}</span>
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Resolution Actions */}
             <div className="p-3 bg-[#F7F7F5] rounded-[8px] border border-[#E4E0DB] space-y-3 text-xs">
               <div className="flex items-center justify-between">
@@ -651,7 +884,9 @@ export default function AdminSupportPage() {
               {selectedTicket.status !== "CLOSED" && (
                 <div className="space-y-1">
                   <label className="block text-[11px] font-medium text-[#6B6667]">
-                    Reply / Resolution Remarks (Visible to Customer)
+                    {selectedTicket.ticketSource === "DRIVER" || selectedTicket.driverInfo
+                      ? "Reply / Resolution Remarks (Visible to Driver)"
+                      : "Reply / Resolution Remarks (Visible to Customer)"}
                   </label>
                   <textarea
                     value={resolutionNotes}

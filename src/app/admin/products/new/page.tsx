@@ -3,7 +3,10 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { CustomSelect } from "@/components/ui/CustomSelect";
+import { CascadingCategorySelector } from "@/components/admin/CascadingCategorySelector";
 import { api, ApiError } from "@/lib/api";
+import type { CategoryItem } from "@/types/categories";
 import type { CreateDarkStoreProductInput, DarkStoreHub, ProductColor } from "@/types/products";
 
 const AVAILABLE_SIZES = ["XS", "S", "M", "L", "XL", "XXL", "Free Size"];
@@ -68,7 +71,7 @@ export default function AddDarkStoreProductPage() {
   const [fabricDensity, setFabricDensity] = useState("");
 
   // Metadata loaders
-  const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [hubs, setHubs] = useState<DarkStoreHub[]>([]);
   const [loadingMeta, setLoadingMeta] = useState(true);
 
@@ -88,6 +91,15 @@ export default function AddDarkStoreProductPage() {
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  const clearValidationError = (field: string) => {
+    setValidationErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
   // Fetch categories and active hubs on mount
   useEffect(() => {
     let isMounted = true;
@@ -99,15 +111,11 @@ export default function AddDarkStoreProductPage() {
     ])
       .then(([catRes, hubRes]) => {
         if (!isMounted) return;
-        const catList: CategoryOption[] = (catRes?.data || []).map((c: any) => ({
-          id: c.id,
-          name: c.name,
-          slug: c.slug,
-          parentCategory: c.parentCategory,
-        }));
+        const catList: CategoryItem[] = Array.isArray(catRes?.data) ? catRes.data : [];
         setCategories(catList);
         if (catList.length > 0) {
-          setCategoryId(catList[0].id);
+          const leafOrFirst = catList.find((c) => (c.level || 1) === 3) || catList[0];
+          setCategoryId(leafOrFirst.id);
         }
 
         const hubList: DarkStoreHub[] = hubRes?.data || [];
@@ -139,9 +147,11 @@ export default function AddDarkStoreProductPage() {
 
   // Size chip toggle
   const toggleSize = (size: string) => {
-    setSelectedSizes((prev) =>
-      prev.includes(size) ? prev.filter((s) => s !== size) : [...prev, size]
-    );
+    setSelectedSizes((prev) => {
+      const next = prev.includes(size) ? prev.filter((s) => s !== size) : [...prev, size];
+      if (next.length > 0) clearValidationError("sizes");
+      return next;
+    });
   };
 
   // Colorway handlers
@@ -279,8 +289,10 @@ export default function AddDarkStoreProductPage() {
       const res = await api.media.upload(file);
       if (res?.url) {
         setImage(res.url);
+        clearValidationError("image");
         if (!altText) {
           setAltText(title ? `${title} product photo` : "Affordz Dark Store apparel product");
+          clearValidationError("altText");
         }
       }
     } catch (err: any) {
@@ -551,7 +563,10 @@ export default function AddDarkStoreProductPage() {
                   <input
                     type="text"
                     value={title}
-                    onChange={(e) => setTitle(e.target.value)}
+                    onChange={(e) => {
+                      setTitle(e.target.value);
+                      if (e.target.value.trim()) clearValidationError("title");
+                    }}
                     placeholder="e.g. Pure Mulmul Silk Anarkali Kurta Set"
                     className={`w-full h-9 px-3 text-xs bg-[#F7F7F5] border ${
                       validationErrors.title ? "border-[#DA1E28]" : "border-[#E4E0DB]"
@@ -600,7 +615,10 @@ export default function AddDarkStoreProductPage() {
                   <textarea
                     rows={4}
                     value={description}
-                    onChange={(e) => setDescription(e.target.value)}
+                    onChange={(e) => {
+                      setDescription(e.target.value);
+                      if (e.target.value.trim()) clearValidationError("description");
+                    }}
                     placeholder="Describe the fabric weave, embroidery details, neckline, silhouette, and styling recommendations..."
                     className={`w-full p-3 text-xs bg-[#F7F7F5] border ${
                       validationErrors.description ? "border-[#DA1E28]" : "border-[#E4E0DB]"
@@ -645,7 +663,10 @@ export default function AddDarkStoreProductPage() {
                       min="1"
                       step="1"
                       value={price}
-                      onChange={(e) => setPrice(e.target.value)}
+                      onChange={(e) => {
+                        setPrice(e.target.value);
+                        if (parseFloat(e.target.value) > 0) clearValidationError("price");
+                      }}
                       placeholder="1299"
                       className={`w-full h-9 pl-7 pr-3 text-xs bg-[#F7F7F5] border ${
                         validationErrors.price ? "border-[#DA1E28]" : "border-[#E4E0DB]"
@@ -671,7 +692,10 @@ export default function AddDarkStoreProductPage() {
                       min="1"
                       step="1"
                       value={originalPrice}
-                      onChange={(e) => setOriginalPrice(e.target.value)}
+                      onChange={(e) => {
+                        setOriginalPrice(e.target.value);
+                        if (parseFloat(e.target.value) > 0) clearValidationError("originalPrice");
+                      }}
                       placeholder="2499"
                       className={`w-full h-9 pl-7 pr-3 text-xs bg-[#F7F7F5] border ${
                         validationErrors.originalPrice ? "border-[#DA1E28]" : "border-[#E4E0DB]"
@@ -1252,18 +1276,20 @@ export default function AddDarkStoreProductPage() {
                   <label className="block text-xs font-medium text-[#111111] mb-1">
                     Authenticity Certification
                   </label>
-                  <select
+                  <CustomSelect
+                    fullWidth
                     value={certification}
-                    onChange={(e) => setCertification(e.target.value)}
-                    className="w-full h-9 px-3 text-xs font-medium bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F] cursor-pointer"
-                  >
-                    <option value="">None / Unspecified (Optional)</option>
-                    <option value="Silk Mark Certified">Silk Mark Certified</option>
-                    <option value="Handloom Mark Certified">Handloom Mark Certified</option>
-                    <option value="Craftmark India Certified">Craftmark India Certified</option>
-                    <option value="Pure Khadi Certified">Pure Khadi Certified</option>
-                    <option value="Artisan Heritage Stamp">Artisan Heritage Stamp</option>
-                  </select>
+                    onChange={setCertification}
+                    ariaLabel="Authenticity Certification"
+                    options={[
+                      { value: "", label: "None / Unspecified (Optional)" },
+                      { value: "Silk Mark Certified", label: "Silk Mark Certified" },
+                      { value: "Handloom Mark Certified", label: "Handloom Mark Certified" },
+                      { value: "Craftmark India Certified", label: "Craftmark India Certified" },
+                      { value: "Pure Khadi Certified", label: "Pure Khadi Certified" },
+                      { value: "Artisan Heritage Stamp", label: "Artisan Heritage Stamp" },
+                    ]}
+                  />
                 </div>
 
                 <div>
@@ -1359,7 +1385,10 @@ export default function AddDarkStoreProductPage() {
                       <input
                         type="url"
                         value={image}
-                        onChange={(e) => setImage(e.target.value)}
+                        onChange={(e) => {
+                          setImage(e.target.value);
+                          if (e.target.value.trim()) clearValidationError("image");
+                        }}
                         placeholder="https://...supabase.co/storage/v1/object/public/product-images/..."
                         className={`w-full h-8 px-3 text-xs bg-[#F7F7F5] border ${
                           validationErrors.image ? "border-[#DA1E28]" : "border-[#E4E0DB]"
@@ -1379,7 +1408,10 @@ export default function AddDarkStoreProductPage() {
                       <input
                         type="text"
                         value={altText}
-                        onChange={(e) => setAltText(e.target.value)}
+                        onChange={(e) => {
+                          setAltText(e.target.value);
+                          if (e.target.value.trim()) clearValidationError("altText");
+                        }}
                         placeholder="Descriptive text for visually impaired shoppers"
                         className={`w-full h-8 px-3 text-xs bg-[#F7F7F5] border ${
                           validationErrors.altText ? "border-[#DA1E28]" : "border-[#E4E0DB]"
@@ -1472,22 +1504,16 @@ export default function AddDarkStoreProductPage() {
                 {loadingMeta ? (
                   <div className="h-9 bg-[#F7F7F5] animate-pulse rounded-[8px]" />
                 ) : (
-                  <div className="relative">
-                    <select
-                      value={categoryId}
-                      onChange={(e) => setCategoryId(e.target.value)}
-                      className="w-full h-9 pl-3 pr-8 text-xs font-medium bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F] cursor-pointer appearance-none"
-                    >
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.parentCategory ? `${c.parentCategory} → ${c.name}` : c.name}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="material-symbols-outlined absolute right-2.5 top-2.5 text-[#6B6667] pointer-events-none text-[16px]">
-                      expand_more
-                    </span>
-                  </div>
+                  <CascadingCategorySelector
+                    categories={categories}
+                    value={categoryId}
+                    allowIntermediateSelection={false}
+                    onChange={(val) => {
+                      setCategoryId(val);
+                      if (val) clearValidationError("categoryId");
+                    }}
+                    error={Boolean(validationErrors.categoryId)}
+                  />
                 )}
                 {validationErrors.categoryId && (
                   <p className="text-[11px] text-[#DA1E28] mt-1">{validationErrors.categoryId}</p>
@@ -1514,22 +1540,21 @@ export default function AddDarkStoreProductPage() {
                 {loadingMeta ? (
                   <div className="h-9 bg-[#F7F7F5] animate-pulse rounded-[8px]" />
                 ) : (
-                  <div className="relative">
-                    <select
-                      value={darkStoreHubId}
-                      onChange={(e) => setDarkStoreHubId(e.target.value)}
-                      className="w-full h-9 pl-3 pr-8 text-xs font-medium bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F] cursor-pointer appearance-none"
-                    >
-                      {hubs.map((hub) => (
-                        <option key={hub.id} value={hub.id}>
-                          {hub.name} ({hub.locality || hub.city || "Bangalore"})
-                        </option>
-                      ))}
-                    </select>
-                    <span className="material-symbols-outlined absolute right-2.5 top-2.5 text-[#6B6667] pointer-events-none text-[16px]">
-                      expand_more
-                    </span>
-                  </div>
+                  <CustomSelect
+                    fullWidth
+                    value={darkStoreHubId}
+                    onChange={(val) => {
+                      setDarkStoreHubId(val);
+                      if (val) clearValidationError("darkStoreHubId");
+                    }}
+                    error={Boolean(validationErrors.darkStoreHubId)}
+                    ariaLabel="Assigned Dark Store Hub"
+                    placeholder="Select hub..."
+                    options={hubs.map((hub) => ({
+                      value: hub.id,
+                      label: `${hub.name} (${hub.locality || hub.city || "Bangalore"})`,
+                    }))}
+                  />
                 )}
                 {validationErrors.darkStoreHubId && (
                   <p className="text-[11px] text-[#DA1E28] mt-1">
@@ -1569,7 +1594,10 @@ export default function AddDarkStoreProductPage() {
                   min="0"
                   step="1"
                   value={stockQuantity}
-                  onChange={(e) => setStockQuantity(e.target.value)}
+                  onChange={(e) => {
+                    setStockQuantity(e.target.value);
+                    if (parseInt(e.target.value, 10) >= 0) clearValidationError("stockQuantity");
+                  }}
                   placeholder="25"
                   className={`w-full h-9 px-3 text-xs bg-[#F7F7F5] border ${
                     validationErrors.stockQuantity ? "border-[#DA1E28]" : "border-[#E4E0DB]"

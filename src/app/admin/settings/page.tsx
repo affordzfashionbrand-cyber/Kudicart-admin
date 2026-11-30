@@ -1,46 +1,45 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import Link from "next/link";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Shield,
   Lock,
   User,
-  Mail,
   Fingerprint,
   Building2,
-  SlidersHorizontal,
-  Volume2,
   RefreshCw,
   LogOut,
   Key,
   CheckCircle2,
   X,
-  ChevronDown,
   Info,
-  History,
-  Layers,
   AlertCircle,
+  Clock,
+  Monitor,
 } from "lucide-react";
 import {
   AdminAccountProfile,
-  WorkspacePreferences,
   ActiveSessionDetails,
+  AdminSessionHistoryItem,
 } from "@/types/settings";
-import { api, getStoredProfile, clearAuthToken } from "@/lib/api";
-
-const DEFAULT_WORKSPACE_PREFERENCES: WorkspacePreferences = {
-  defaultPageSize: 10,
-  currencyStandard: "INR (₹)",
-  timestampFormat: "IST",
-  highDensityRows: false,
-  audioAlertExceptions: true,
-};
+import { api, getStoredProfile, clearAuthToken, setAuthToken } from "@/lib/api";
 
 function computeInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   return (parts[0]?.slice(0, 2) || "AD").toUpperCase();
+}
+
+function formatDateTime(iso?: string | null): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("en-IN", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+  } catch {
+    return String(iso);
+  }
 }
 
 export default function AdminSettingsPage() {
@@ -49,62 +48,55 @@ export default function AdminSettingsPage() {
     email: "—",
     staffId: "—",
     role: "ADMIN",
-    assignedTerminal: "Affordz Central Operations",
+    assignedTerminal: "Central Ops HQ",
     accessLevel: "ADMIN",
-    assignedPermissions: "Administrator Session",
+    assignedPermissions: "Database-Verified RBAC",
     verified: true,
   });
-  const [preferences, setPreferences] = useState<WorkspacePreferences>(
-    DEFAULT_WORKSPACE_PREFERENCES
-  );
   const [sessionInfo, setSessionInfo] = useState<ActiveSessionDetails>({
-    gatewayIp: "Web Client",
-    networkName: "HTTPS",
-    sessionInitiated: "Active Browser Session",
-    expiresIn: "Managed by identity provider",
-    clientDevice: "Web Console",
-    channelStatus: "Active Session",
+    channelStatus: "Active & Encrypted",
+    authProvider: "Session Auth",
+    ipAddress: "—",
+    deviceLabel: "Web Browser",
+    userAgent: "",
+    loginAt: "",
+    lastSeenAt: "",
+    isActive: true,
+    timestamp: "",
   });
+  const [sessionHistory, setSessionHistory] = useState<AdminSessionHistoryItem[]>([]);
+  const [loadingSessions, setLoadingSessions] = useState<boolean>(true);
+  const [rotatingToken, setRotatingToken] = useState<boolean>(false);
+  const [revokingAll, setRevokingAll] = useState<boolean>(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [tokenModalOpen, setTokenModalOpen] = useState<boolean>(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState<boolean>(false);
 
-  useEffect(() => {
-    const storedUser = getStoredProfile() as Record<string, unknown> | null;
-    if (storedUser) {
-      setProfile((prev) => ({
-        ...prev,
-        displayName: String(storedUser.fullName || storedUser.name || storedUser.email || prev.displayName),
-        email: String(storedUser.email || prev.email),
-        staffId: String(storedUser.id || prev.staffId),
-        role: String(storedUser.role || prev.role),
-        accessLevel: String(storedUser.role || prev.accessLevel),
-      }));
-    }
-
-    if (typeof window !== "undefined") {
-      setSessionInfo({
-        gatewayIp: window.location.host || "Web Client",
-        networkName: window.location.protocol.replace(":", "").toUpperCase() || "HTTPS",
-        sessionInitiated: new Date().toLocaleString(),
-        expiresIn: "Managed by identity provider",
-        clientDevice: navigator.platform || "Web Browser",
-        channelStatus: "Active Session",
-      });
-    }
-
-    api.auth
-      .getProfile()
-      .then((res) => {
-        const raw = (res as unknown as Record<string, unknown>) || {};
+  const loadSettingsAndSessions = useCallback(async () => {
+    setLoadingSessions(true);
+    try {
+      const res = await api.settings.getProfile();
+      if (res?.profile) {
+        setProfile((prev) => ({ ...prev, ...res.profile }));
+      }
+      if (res?.activeSession) {
+        setSessionInfo((prev) => ({ ...prev, ...res.activeSession }));
+      }
+      if (Array.isArray(res?.sessionHistory)) {
+        setSessionHistory(res.sessionHistory);
+      }
+      setProfileError(null);
+    } catch (err: unknown) {
+      // Fallback to /admin/auth/me if /settings/profile isn't available cleanly
+      try {
+        const authRes = await api.auth.getProfile();
+        const raw = (authRes as unknown as Record<string, unknown>) || {};
         const data =
           raw.user && typeof raw.user === "object"
             ? (raw.user as Record<string, unknown>)
-            : raw.data && typeof raw.data === "object"
-              ? (raw.data as Record<string, unknown>)
-              : raw;
-        if (data.email || data.id || data.fullName || data.name) {
+            : raw;
+        if (data.email || data.id || data.name) {
           setProfile((prev) => ({
             ...prev,
             displayName: String(data.fullName || data.name || data.email || prev.displayName),
@@ -112,84 +104,66 @@ export default function AdminSettingsPage() {
             staffId: String(data.id || prev.staffId),
             role: String(data.role || prev.role),
             accessLevel: String(data.role || prev.accessLevel),
-            assignedTerminal: String(data.assignedTerminal || "Affordz Central Operations"),
-            assignedPermissions: String(data.assignedPermissions || "Administrator Session"),
           }));
         }
-      })
-      .catch((err: unknown) => {
+      } catch {
         setProfileError(
-          err instanceof Error ? err.message : "Unable to refresh administrator profile from backend."
+          err instanceof Error ? err.message : "Unable to load profile and session details."
         );
-      });
-
-    try {
-      const stored =
-        localStorage.getItem("affordz_workspace_prefs") ||
-        localStorage.getItem("kudicart_workspace_prefs");
-      if (stored) {
-        setPreferences(JSON.parse(stored));
       }
-    } catch {
-      // Ignore local storage error
+    } finally {
+      setLoadingSessions(false);
     }
-
-    api.settings
-      .getPreferences()
-      .then((prefs: unknown) => {
-        if (prefs && typeof prefs === "object") {
-          const obj = prefs as Record<string, unknown>;
-          const unwrapped =
-            obj.data && typeof obj.data === "object"
-              ? (obj.data as Partial<WorkspacePreferences>)
-              : (obj as Partial<WorkspacePreferences>);
-          setPreferences((prev) => ({
-            ...prev,
-            ...unwrapped,
-            currencyStandard:
-              unwrapped.currencyStandard ||
-              prev.currencyStandard ||
-              DEFAULT_WORKSPACE_PREFERENCES.currencyStandard,
-          }));
-        }
-      })
-      .catch(() => {});
   }, []);
 
-  const savePreferences = async (newPrefs: WorkspacePreferences) => {
-    setPreferences(newPrefs);
-    try {
-      localStorage.setItem("affordz_workspace_prefs", JSON.stringify(newPrefs));
-    } catch {
-      // Ignore local storage error
+  useEffect(() => {
+    const storedUser = getStoredProfile() as Record<string, unknown> | null;
+    if (storedUser) {
+      setProfile((prev) => ({
+        ...prev,
+        displayName: String(
+          storedUser.fullName || storedUser.name || storedUser.email || prev.displayName
+        ),
+        email: String(storedUser.email || prev.email),
+        staffId: String(storedUser.id || prev.staffId),
+        role: String(storedUser.role || prev.role),
+        accessLevel: String(storedUser.role || prev.accessLevel),
+      }));
     }
+    void loadSettingsAndSessions();
+  }, [loadSettingsAndSessions]);
 
+  const handleRotateToken = async () => {
+    setRotatingToken(true);
     try {
-      await api.settings.savePreferences(newPrefs);
-      setFeedback("Workspace preferences synchronized with server.");
-    } catch {
-      setFeedback("Workspace preferences saved locally (backend sync failed).");
+      const res = await api.settings.rotateSession();
+      if (res?.token) {
+        setAuthToken(res.token, true);
+      }
+      setTokenModalOpen(false);
+      setFeedback(res?.message || "Session authentication token rotated successfully.");
+      await loadSettingsAndSessions();
+      setTimeout(() => setFeedback(null), 4000);
+    } catch (err: unknown) {
+      setProfileError(
+        err instanceof Error ? err.message : "Failed to rotate session authentication token."
+      );
+    } finally {
+      setRotatingToken(false);
     }
-    setTimeout(() => setFeedback(null), 3000);
   };
 
-  const handleResetCache = () => {
+  const handleSignOutAll = async () => {
+    setRevokingAll(true);
     try {
-      localStorage.removeItem("affordz_workspace_prefs");
-      localStorage.removeItem("kudicart_workspace_prefs");
-      setPreferences(DEFAULT_WORKSPACE_PREFERENCES);
-      setFeedback("Local client cache and presentation preferences reset.");
-      setTimeout(() => setFeedback(null), 3000);
+      await api.settings.revokeAllSessions();
     } catch {
-      setFeedback("Failed to reset local cache.");
+      // Proceed to clear local session regardless
     }
-  };
-
-  const handleSignOut = async () => {
     try {
       await api.auth.logout();
     } catch {
-      // Clear local session regardless of backend logout error
+      // Clear local session regardless
     }
     clearAuthToken();
     try {
@@ -215,7 +189,7 @@ export default function AdminSettingsPage() {
             </span>
           </div>
           <p className="text-xs text-[#6B6667] mt-1">
-            Manage account profile, operational workspace preferences, and session controls.
+            Manage account profile, live session controls, and login/signout security history.
           </p>
         </div>
 
@@ -224,7 +198,7 @@ export default function AdminSettingsPage() {
           <span>
             Access Role:{" "}
             <strong className="text-[#111111] font-semibold">
-              {profile.accessLevel}
+              {profile.role || profile.accessLevel}
             </strong>
           </span>
         </div>
@@ -243,18 +217,14 @@ export default function AdminSettingsPage() {
             <CheckCircle2 className="w-4 h-4 text-[#20885A]" />
             <span>{feedback}</span>
           </div>
-          <button
-            onClick={() => setFeedback(null)}
-            className="text-[#20885A] hover:text-[#111111]"
-          >
+          <button onClick={() => setFeedback(null)} className="text-[#20885A] hover:text-[#111111]">
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* Vertical Grouped Stack */}
       <div className="space-y-6">
-        {/* ================= SECTION A: Authenticated Account & Session Identity ================= */}
+        {/* ================= SECTION A: Authenticated Account & Identity ================= */}
         <section className="bg-white rounded-[10px] border border-[#E4E0DB] overflow-hidden shadow-2xs">
           <div className="px-6 py-4 border-b border-[#E4E0DB] flex items-center justify-between bg-[#F9F9F7]">
             <div className="flex items-center gap-2.5">
@@ -262,9 +232,7 @@ export default function AdminSettingsPage() {
                 <User className="w-4 h-4 text-[#6B6667]" />
               </div>
               <div>
-                <h2 className="text-[14px] font-semibold text-[#111111]">
-                  Account Profile
-                </h2>
+                <h2 className="text-[14px] font-semibold text-[#111111]">Account Profile</h2>
                 <p className="text-[11px] text-[#6B6667]">
                   Administrative personnel record within Central Operations
                 </p>
@@ -276,7 +244,6 @@ export default function AdminSettingsPage() {
           </div>
 
           <div className="p-6">
-            {/* Account Badge Strip */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-[8px] bg-[#F7F7F5] border border-[#E4E0DB] mb-6">
               <div className="flex items-center gap-4">
                 <div className="w-12 h-12 rounded-full bg-[#1A1C1B] text-white flex items-center justify-center text-base font-semibold border-2 border-white shadow-xs">
@@ -305,9 +272,7 @@ export default function AdminSettingsPage() {
               </div>
             </div>
 
-            {/* Read-Only Form Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Display Name */}
               <div>
                 <label className="block text-[11px] text-[#6B6667] font-medium mb-1.5 uppercase tracking-wider">
                   DISPLAY NAME
@@ -323,7 +288,6 @@ export default function AdminSettingsPage() {
                 </div>
               </div>
 
-              {/* Email Address */}
               <div>
                 <label className="block text-[11px] text-[#6B6667] font-medium mb-1.5 uppercase tracking-wider">
                   EMAIL ADDRESS
@@ -341,7 +305,6 @@ export default function AdminSettingsPage() {
                 </div>
               </div>
 
-              {/* Staff Identifier */}
               <div>
                 <label className="block text-[11px] text-[#6B6667] font-medium mb-1.5 uppercase tracking-wider">
                   STAFF IDENTIFIER
@@ -357,7 +320,6 @@ export default function AdminSettingsPage() {
                 </div>
               </div>
 
-              {/* Operating Terminal */}
               <div>
                 <label className="block text-[11px] text-[#6B6667] font-medium mb-1.5 uppercase tracking-wider">
                   ASSIGNED OPERATING TERMINAL
@@ -374,248 +336,76 @@ export default function AdminSettingsPage() {
               </div>
             </div>
 
-            {/* Footnote */}
             <div className="mt-5 p-3 rounded-[8px] bg-[#F7F7F5] border border-[#E4E0DB] flex items-start gap-2.5 text-xs text-[#6B6667]">
               <Info className="w-4 h-4 text-[#6B6667] shrink-0 mt-0.5" />
               <span>
-                Administrative account credentials and role assignments are managed centrally and cannot be modified locally. Contact workspace operations for credential delegation or clearance updates.
+                Administrative account role assignments are managed centrally under Roles &amp; Permissions.
               </span>
             </div>
           </div>
         </section>
 
-        {/* ================= SECTION B: Operational Workspace & Table Preferences ================= */}
+        {/* ================= SECTION C: Detailed Session Controls ================= */}
         <section className="bg-white rounded-[10px] border border-[#E4E0DB] overflow-hidden shadow-2xs">
-          <div className="px-6 py-4 border-b border-[#E4E0DB] flex items-center justify-between bg-[#F9F9F7]">
-            <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-[6px] bg-[#F4F1EA] flex items-center justify-center text-[#111111]">
-                <SlidersHorizontal className="w-4 h-4 text-[#6B6667]" />
-              </div>
-              <div>
-                <h2 className="text-[14px] font-semibold text-[#111111]">
-                  Workspace & Table Preferences
-                </h2>
-                <p className="text-[11px] text-[#6B6667]">
-                  Local client presentation standards, data density, and table row sizing
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={handleResetCache}
-              className="px-3 py-1.5 rounded-[8px] border border-[#E4E0DB] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#111111] transition-colors"
-            >
-              Reset Local Cache
-            </button>
-          </div>
-
-          <div className="p-6 space-y-6">
-            {/* Standard Selectors Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {/* Default Table Page Size */}
-              <div>
-                <label className="block text-[11px] text-[#6B6667] font-medium mb-1.5 uppercase tracking-wider">
-                  DEFAULT TABLE PAGE SIZE
-                </label>
-                <div className="relative">
-                  <select
-                    value={preferences.defaultPageSize ?? 10}
-                    onChange={(e) =>
-                      savePreferences({
-                        ...preferences,
-                        defaultPageSize: Number(e.target.value),
-                      })
-                    }
-                    className="w-full h-[38px] px-3 pr-8 rounded-[8px] bg-white border border-[#E4E0DB] text-xs text-[#111111] focus:border-[#FF5A1F] cursor-pointer appearance-none"
-                  >
-                    <option value={10}>10 rows per page</option>
-                    <option value={25}>25 rows per page</option>
-                    <option value={50}>50 rows per page</option>
-                  </select>
-                  <ChevronDown className="w-4 h-4 absolute right-2.5 top-2.5 text-[#6B6667] pointer-events-none" />
-                </div>
-                <p className="text-[11px] text-[#6B6667] mt-1">
-                  Default pagination chunk for operational tables.
-                </p>
-              </div>
-
-              {/* Currency Display Standard */}
-              <div>
-                <label className="block text-[11px] text-[#6B6667] font-medium mb-1.5 uppercase tracking-wider">
-                  CURRENCY DISPLAY STANDARD
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={preferences.currencyStandard || DEFAULT_WORKSPACE_PREFERENCES.currencyStandard}
-                    readOnly
-                    className="w-full h-[38px] px-3 pr-8 rounded-[8px] bg-[#F7F7F5] border border-[#E4E0DB] text-xs text-[#111111] cursor-not-allowed select-all focus:outline-none"
-                  />
-                  <Lock className="w-4 h-4 absolute right-2.5 top-2.5 text-[#6B6667]" />
-                </div>
-                <p className="text-[11px] text-[#6B6667] mt-1">
-                  Marketplace currency fixed to INR (₹).
-                </p>
-              </div>
-
-              {/* Timestamp Display Format */}
-              <div>
-                <label className="block text-[11px] text-[#6B6667] font-medium mb-1.5 uppercase tracking-wider">
-                  TIMESTAMP DISPLAY FORMAT
-                </label>
-                <div className="relative">
-                  <select
-                    value={preferences.timestampFormat || "IST"}
-                    onChange={(e) =>
-                      savePreferences({
-                        ...preferences,
-                        timestampFormat: e.target.value as "IST" | "UTC",
-                      })
-                    }
-                    className="w-full h-[38px] px-3 pr-8 rounded-[8px] bg-white border border-[#E4E0DB] text-xs text-[#111111] focus:border-[#FF5A1F] cursor-pointer appearance-none"
-                  >
-                    <option value="IST">Indian Standard Time (IST, UTC+05:30)</option>
-                    <option value="UTC">Coordinated Universal Time (UTC+00:00)</option>
-                  </select>
-                  <ChevronDown className="w-4 h-4 absolute right-2.5 top-2.5 text-[#6B6667] pointer-events-none" />
-                </div>
-                <p className="text-[11px] text-[#6B6667] mt-1">
-                  Applied to timestamps across dispatch and order logs.
-                </p>
-              </div>
-            </div>
-
-            <div className="h-[1px] bg-[#E4E0DB]" />
-
-            {/* Operational Toggles */}
-            <div className="space-y-3">
-              {/* Toggle 1: High Density Rows */}
-              <div className="flex items-center justify-between p-3.5 rounded-[8px] border border-[#E4E0DB] bg-[#F9F9F7]">
-                <div className="flex items-start gap-3">
-                  <div className="p-1.5 rounded-[6px] bg-[#F4F1EA] text-[#111111] mt-0.5">
-                    <Layers className="w-4 h-4 text-[#6B6667]" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-semibold text-[#111111] block">
-                      High-Density Table Rows
-                    </span>
-                    <span className="text-[11px] text-[#6B6667] block mt-0.5">
-                      Reduce row padding across Orders, Delivery Partners, and Catalog tables for dense viewports.
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    savePreferences({
-                      ...preferences,
-                      highDensityRows: !preferences.highDensityRows,
-                    })
-                  }
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    preferences.highDensityRows ? "bg-[#FF5A1F]" : "bg-[#E4E0DB]"
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      preferences.highDensityRows ? "translate-x-5" : "translate-x-0"
-                    }`}
-                  />
-                </button>
-              </div>
-
-              {/* Toggle 2: Audio Alert on Critical Exception */}
-              <div className="flex items-center justify-between p-3.5 rounded-[8px] border border-[#E4E0DB] bg-[#F9F9F7]">
-                <div className="flex items-start gap-3">
-                  <div className="p-1.5 rounded-[6px] bg-[#F4F1EA] text-[#111111] mt-0.5">
-                    <Volume2 className="w-4 h-4 text-[#6B6667]" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-semibold text-[#111111] block">
-                      Audio Alert on Order Exceptions
-                    </span>
-                    <span className="text-[11px] text-[#6B6667] block mt-0.5">
-                      Play audio chime when high-priority order exception or dispute ticket arrives.
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    savePreferences({
-                      ...preferences,
-                      audioAlertExceptions: !preferences.audioAlertExceptions,
-                    })
-                  }
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    preferences.audioAlertExceptions ? "bg-[#FF5A1F]" : "bg-[#E4E0DB]"
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      preferences.audioAlertExceptions
-                        ? "translate-x-5"
-                        : "translate-x-0"
-                    }`}
-                  />
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ================= SECTION C: Session Controls ================= */}
-        <section className="bg-white rounded-[10px] border border-[#E4E0DB] overflow-hidden shadow-2xs">
-          <div className="px-6 py-4 border-b border-[#E4E0DB] flex items-center justify-between bg-[#F9F9F7]">
+          <div className="px-6 py-4 border-b border-[#E4E0DB] flex flex-wrap items-center justify-between gap-2 bg-[#F9F9F7]">
             <div className="flex items-center gap-2.5">
               <div className="w-7 h-7 rounded-[6px] bg-[#F4F1EA] flex items-center justify-center text-[#111111]">
                 <Shield className="w-4 h-4 text-[#6B6667]" />
               </div>
               <div>
                 <h2 className="text-[14px] font-semibold text-[#111111]">
-                  Session Controls
+                  Session Controls &amp; Login History
                 </h2>
                 <p className="text-[11px] text-[#6B6667]">
-                  Active session details and credential rotation controls
+                  Real-time session metadata, IP tracking, sign-in/sign-out history, and token rotation
                 </p>
               </div>
             </div>
-            <span className="px-2.5 py-0.5 rounded-[4px] bg-[#ECFDF5] border border-[#A7F3D0] text-[#20885A] text-xs font-medium">
-              Session Active
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void loadSettingsAndSessions()}
+                disabled={loadingSessions}
+                className="h-7 px-2.5 rounded-[6px] border border-[#E4E0DB] bg-white hover:bg-[#F7F7F5] text-[11px] font-medium text-[#111111] inline-flex items-center gap-1"
+              >
+                <RefreshCw className={`w-3 h-3 ${loadingSessions ? "animate-spin" : ""}`} />
+                <span>Refresh</span>
+              </button>
+              <span className="px-2.5 py-0.5 rounded-[4px] bg-[#ECFDF5] border border-[#A7F3D0] text-[#20885A] text-xs font-medium">
+                {sessionInfo.isActive ? "Session Active" : "Session Inactive"}
+              </span>
+            </div>
           </div>
 
           <div className="p-6 space-y-6">
-            {/* Active Administrative Session Details Table */}
+            {/* Active Session Details */}
             <div>
               <div className="text-[11px] font-medium text-[#6B6667] uppercase tracking-wider mb-2">
-                ACTIVE ADMINISTRATIVE SESSION
+                CURRENT ACTIVE ADMINISTRATIVE SESSION
               </div>
-              <div className="border border-[#E4E0DB] rounded-[8px] overflow-hidden bg-white">
-                <table className="w-full text-left border-collapse">
+              <div className="border border-[#E4E0DB] rounded-[8px] overflow-x-auto bg-white">
+                <table className="w-full text-left border-collapse min-w-[640px]">
                   <thead>
                     <tr className="h-10 bg-[#F9F9F7] border-b border-[#E4E0DB] text-xs font-medium text-[#6B6667]">
-                      <th className="px-4">Network Gateway</th>
-                      <th className="px-4">Session Initiated</th>
-                      <th className="px-4">Client Device</th>
+                      <th className="px-4">IP Address</th>
+                      <th className="px-4">Login Time</th>
+                      <th className="px-4">Last Activity</th>
+                      <th className="px-4">Device / Browser</th>
                       <th className="px-4 text-right">Channel Status</th>
                     </tr>
                   </thead>
                   <tbody className="text-xs text-[#111111]">
-                    <tr className="h-11 sm:h-12 border-b border-[#E4E0DB] hover:bg-[#F9F9F7]/50 transition-colors">
-                      <td className="px-4 font-mono font-medium">
-                        {sessionInfo.gatewayIp}{" "}
-                        <span className="text-[#6B6667] font-normal">
-                          ({sessionInfo.networkName})
-                        </span>
+                    <tr className="h-12 hover:bg-[#F9F9F7]/50">
+                      <td className="px-4 font-mono font-medium">{sessionInfo.ipAddress}</td>
+                      <td className="px-4">{formatDateTime(sessionInfo.loginAt)}</td>
+                      <td className="px-4 text-[#6B6667]">
+                        {formatDateTime(sessionInfo.lastSeenAt)}
                       </td>
                       <td className="px-4">
-                        {sessionInfo.sessionInitiated}{" "}
-                        <span className="text-[11px] text-[#20885A] font-medium block">
-                          Token validity: {sessionInfo.expiresIn}
+                        <span className="inline-flex items-center gap-1.5 text-[#111111]">
+                          <Monitor className="w-3.5 h-3.5 text-[#6B6667]" />
+                          <span>{sessionInfo.deviceLabel}</span>
                         </span>
-                      </td>
-                      <td className="px-4 text-[#6B6667] font-mono text-[11px]">
-                        {sessionInfo.clientDevice}
                       </td>
                       <td className="px-4 text-right">
                         <span className="inline-flex items-center px-2 py-0.5 rounded-[4px] text-[11px] font-medium bg-[#ECFDF5] text-[#20885A] border border-[#A7F3D0]">
@@ -628,10 +418,81 @@ export default function AdminSettingsPage() {
               </div>
             </div>
 
+            {/* Detailed Login & Signout History */}
+            <div>
+              <div className="text-[11px] font-medium text-[#6B6667] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5" />
+                <span>LOGIN &amp; SIGNOUT HISTORY ({sessionHistory.length})</span>
+              </div>
+              <div className="border border-[#E4E0DB] rounded-[8px] overflow-x-auto bg-white">
+                <table className="w-full text-left border-collapse min-w-[740px]">
+                  <thead>
+                    <tr className="h-10 bg-[#F9F9F7] border-b border-[#E4E0DB] text-xs font-medium text-[#6B6667]">
+                      <th className="px-4">Login Time</th>
+                      <th className="px-4">Signout Time</th>
+                      <th className="px-4">Duration</th>
+                      <th className="px-4">IP Address</th>
+                      <th className="px-4">Device</th>
+                      <th className="px-4 text-right">Session Outcome</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E4E0DB] text-xs text-[#111111]">
+                    {loadingSessions ? (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-8 text-center text-[#6B6667]">
+                          Loading login and signout history...
+                        </td>
+                      </tr>
+                    ) : sessionHistory.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-8 text-center text-[#6B6667]">
+                          No prior login/signout records recorded yet for this account. New logins and rotations appear here automatically.
+                        </td>
+                      </tr>
+                    ) : (
+                      sessionHistory.map((item) => (
+                        <tr key={item.id} className="h-11 hover:bg-[#F9F9F7]/60">
+                          <td className="px-4 whitespace-nowrap">
+                            <span className="font-medium">{formatDateTime(item.loginAt)}</span>
+                            {item.isCurrent && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded bg-[#FFF0E8] text-[#FF5A1F] text-[10px] font-semibold">
+                                Current
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 whitespace-nowrap text-[#6B6667]">
+                            {item.logoutAt ? formatDateTime(item.logoutAt) : "Still Active"}
+                          </td>
+                          <td className="px-4 font-mono text-[11px] text-[#6B6667]">
+                            {item.durationMinutes} min
+                          </td>
+                          <td className="px-4 font-mono text-[11px]">{item.ipAddress}</td>
+                          <td className="px-4 truncate max-w-[200px]" title={item.userAgent}>
+                            {item.deviceLabel}
+                          </td>
+                          <td className="px-4 text-right whitespace-nowrap">
+                            {item.isActive ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-[4px] text-[10px] font-medium bg-[#ECFDF5] text-[#20885A] border border-[#A7F3D0]">
+                                ACTIVE
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-[4px] text-[10px] font-medium bg-[#F4F1EA] text-[#6B6667] border border-[#E4E0DB]">
+                                {item.logoutReason || "SIGNED_OUT"}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
             {/* Security Action Buttons */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[#E4E0DB]">
               <div className="text-[11px] text-[#6B6667]">
-                Actions here rotate credentials or terminate local authentication tokens.
+                Rotate your active JWT immediately or revoke all active sessions across devices.
               </div>
               <div className="flex items-center gap-3">
                 <button
@@ -655,56 +516,20 @@ export default function AdminSettingsPage() {
             </div>
           </div>
         </section>
-
-        {/* ================= SECTION D: Governance & System Boundaries ================= */}
-        <section className="rounded-[10px] border border-[#E4E0DB] bg-[#FFFBEB] p-5 shadow-2xs">
-          <div className="flex items-start gap-3.5">
-            <div className="w-8 h-8 rounded-[8px] bg-[#FEF3C7] border border-[#FDE68A] text-[#C9822E] flex items-center justify-center shrink-0 mt-0.5">
-              <Shield className="w-4 h-4 text-[#C9822E]" />
-            </div>
-            <div className="flex-1 space-y-2.5">
-              <div>
-                <h3 className="text-[14px] font-semibold text-[#111111] flex items-center gap-2">
-                  <span>System Boundaries & Governance Notice</span>
-                  <span className="px-2 py-0.5 rounded-[4px] bg-[#FEF3C7] text-[#C9822E] border border-[#FDE68A] text-[10px] font-medium">
-                    POLICY NOTICE
-                  </span>
-                </h3>
-                <p className="text-xs text-[#5B4038] mt-1 leading-relaxed">
-                  Marketplace business policies—including commission take-rates, automated settlement cycles, and dynamic delivery fee thresholds—are authoritative backend parameters governed exclusively by platform configuration deployment pipelines.
-                </p>
-              </div>
-
-              {/* Quick Verification Links */}
-              <div className="flex items-center gap-4 pt-1 flex-wrap text-xs">
-                <Link
-                  href="/admin/audit"
-                  className="inline-flex items-center gap-1.5 text-[#D94B17] hover:underline font-medium"
-                >
-                  <History className="w-3.5 h-3.5" />
-                  <span>View Platform Audit Log (/admin/audit)</span>
-                </Link>
-              </div>
-            </div>
-          </div>
-        </section>
       </div>
 
-      {/* Footer */}
       <footer className="mt-8 py-5 border-t border-[#E4E0DB] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#6B6667]">
-        <div>
-          Affordz Operations Central Management
-        </div>
+        <div>Affordz Operations Central Management</div>
         <div className="flex items-center gap-4">
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-[#20885A]" />
             Backend API Connected
           </span>
-          <span>Access Level: {profile.accessLevel}</span>
+          <span>Access Role: {profile.role}</span>
         </div>
       </footer>
 
-      {/* Token Modal */}
+      {/* Token Rotation Modal */}
       {tokenModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-[12px] max-w-md w-full p-6 space-y-4 border border-[#E4E0DB] shadow-lg">
@@ -714,42 +539,42 @@ export default function AdminSettingsPage() {
               </div>
               <div>
                 <h3 className="text-[15px] font-semibold text-[#111111]">
-                  Session Token Management
+                  Rotate Session Auth Token
                 </h3>
                 <p className="text-xs text-[#6B6667]">
-                  Managed by platform authentication provider
+                  Invalidates your current JWT JTI and issues a fresh session immediately
                 </p>
               </div>
             </div>
 
-            <div className="p-3.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-[8px] text-xs text-[#B45309] space-y-1.5">
-              <p className="font-medium">
-                Re-authenticate to rotate session tokens
-              </p>
-              <p className="text-[11px] leading-relaxed">
-                Access tokens are issued and verified server-side. To invalidate your current token and obtain a fresh credential immediately, sign out and log back in.
-              </p>
+            <div className="p-3.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-[8px] text-xs text-[#B45309] leading-relaxed">
+              Your previous session token will be closed with reason{" "}
+              <span className="font-mono font-semibold">TOKEN_ROTATED</span> and logged in your session history.
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
+                type="button"
                 onClick={() => setTokenModalOpen(false)}
-                className="px-4 py-2 border border-[#E4E0DB] rounded-[8px] text-xs font-medium text-[#6B6667] hover:bg-[#F7F7F5] transition-colors"
+                disabled={rotatingToken}
+                className="px-4 py-2 border border-[#E4E0DB] rounded-[8px] text-xs font-medium text-[#6B6667]"
               >
-                Close
+                Cancel
               </button>
               <button
-                onClick={handleSignOut}
-                className="px-4 py-2 bg-[#111111] text-white rounded-[8px] text-xs font-medium hover:bg-[#333333] transition-colors"
+                type="button"
+                onClick={() => void handleRotateToken()}
+                disabled={rotatingToken}
+                className="px-4 py-2 bg-[#111111] text-white rounded-[8px] text-xs font-medium hover:bg-[#333333] disabled:opacity-50"
               >
-                Sign Out &amp; Re-authenticate
+                {rotatingToken ? "Rotating..." : "Rotate Token Now"}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Sign Out Confirmation Modal */}
+      {/* Revoke All Sessions Modal */}
       {logoutModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-[12px] max-w-md w-full p-6 space-y-4 border border-[#E4E0DB] shadow-lg">
@@ -759,30 +584,34 @@ export default function AdminSettingsPage() {
               </div>
               <div>
                 <h3 className="text-[15px] font-semibold text-[#111111]">
-                  Sign Out Active Session?
+                  Sign Out All Active Sessions?
                 </h3>
                 <p className="text-xs text-[#6B6667]">
-                  Terminate Central Operations Administrator access
+                  Revokes every active admin token in PostgreSQL and closes this session
                 </p>
               </div>
             </div>
 
             <p className="text-xs text-[#6B6667] leading-relaxed">
-              This will clear local session storage and return you to the Affordz authentication screen.
+              All active browser sessions for this account will be stamped with a signout timestamp and terminated immediately.
             </p>
 
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
+                type="button"
                 onClick={() => setLogoutModalOpen(false)}
-                className="px-4 py-2 border border-[#E4E0DB] rounded-[8px] text-xs font-medium text-[#6B6667] hover:bg-[#F7F7F5] transition-colors"
+                disabled={revokingAll}
+                className="px-4 py-2 border border-[#E4E0DB] rounded-[8px] text-xs font-medium text-[#6B6667]"
               >
                 Cancel
               </button>
               <button
-                onClick={handleSignOut}
-                className="px-4 py-2 bg-[#DA1E28] hover:bg-[#b0161e] text-white rounded-[8px] text-xs font-medium transition-colors"
+                type="button"
+                onClick={() => void handleSignOutAll()}
+                disabled={revokingAll}
+                className="px-4 py-2 bg-[#DA1E28] hover:bg-[#b0161e] text-white rounded-[8px] text-xs font-medium disabled:opacity-50"
               >
-                Confirm Sign Out
+                {revokingAll ? "Revoking Sessions..." : "Confirm Sign Out All"}
               </button>
             </div>
           </div>

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { CatalogProduct, ProductListingStatus } from "@/types/products";
 import { api } from "@/lib/api";
 
@@ -277,17 +278,17 @@ export default function AdminProductDetailPage() {
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <div className="flex items-center gap-1.5">
-              <select
-                aria-label="Listing status"
+              <CustomSelect<ProductListingStatus>
+                ariaLabel="Listing status"
                 value={statusInput}
-                onChange={(e) => setStatusInput(e.target.value as ProductListingStatus)}
-                className="h-9 px-2.5 rounded-[8px] border border-[#E4E0DB] bg-white text-[#111111] text-xs font-medium focus:outline-none focus:border-[#FF5A1F]"
-              >
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="DRAFT">DRAFT</option>
-                <option value="REVIEW">REVIEW</option>
-                <option value="SUSPENDED">SUSPENDED</option>
-              </select>
+                onChange={setStatusInput}
+                options={[
+                  { value: "ACTIVE", label: "ACTIVE" },
+                  { value: "DRAFT", label: "DRAFT" },
+                  { value: "REVIEW", label: "REVIEW" },
+                  { value: "SUSPENDED", label: "SUSPENDED" },
+                ]}
+              />
               <button
                 type="button"
                 onClick={handleStatusUpdate}

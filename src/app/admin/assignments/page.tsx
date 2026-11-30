@@ -7,6 +7,8 @@ import { Order } from "@/types/orders";
 import { DeliveryPartner } from "@/types/drivers";
 import { mapBackendOrderToWebOrder } from "@/lib/orderMappers";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { ManualDeliveryAssignmentDrawer } from "@/components/admin/ManualDeliveryAssignmentDrawer";
 import { useRealtimeOrderFeed } from "@/hooks/useRealtimeOrderFeed";
 import { formatINR } from "@/lib/utils";
@@ -19,6 +21,7 @@ export default function AdminAssignmentsPage() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<AssignmentTab>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -29,9 +32,12 @@ export default function AdminAssignmentsPage() {
   };
 
   const assignmentsQuery = useQuery({
-    queryKey: ["admin-assignments", "queue"],
+    queryKey: ["admin-assignments", "queue", debouncedSearch, activeTab],
     queryFn: async () => {
-      const res = await api.assignments.list();
+      const res = await api.assignments.list({
+        ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+        ...(activeTab !== "ALL" ? { status: activeTab } : {}),
+      });
       const raw = Array.isArray(res?.data) ? res.data : [];
       return raw.map(mapBackendOrderToWebOrder);
     },
@@ -191,18 +197,12 @@ export default function AdminAssignmentsPage() {
         </div>
 
         {/* Search Input */}
-        <div className="relative w-full sm:w-64">
-          <span className="material-symbols-outlined absolute left-3 top-2.5 text-[#6B6667] text-[18px] pointer-events-none">
-            search
-          </span>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search order, customer, vendor..."
-            className="w-full h-9 pl-9 pr-3 bg-[#F7F7F5] text-xs text-[#111111] placeholder:text-[#6B6667]/60 rounded-[8px] border border-[#E4E0DB] focus:bg-white focus:outline-none focus:border-[#FF5A1F] focus:ring-1 focus:ring-[#FF5A1F] transition-all font-normal"
-          />
-        </div>
+        <SearchInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Search assignments by order ID, customer, or vendor..."
+          className="w-full sm:w-72"
+        />
       </div>
 
       {/* Orders Table */}

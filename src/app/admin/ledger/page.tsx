@@ -17,6 +17,9 @@ import {
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { CustomSelect } from "@/components/ui/CustomSelect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { formatINR } from "@/lib/utils";
 import { api } from "@/lib/api";
 import {
@@ -28,6 +31,7 @@ export default function AdminLedgerPage() {
   const queryClient = useQueryClient();
   const [selectedEntry, setSelectedEntry] = useState<WebLedgerRow | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>("");
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [toastMessage, setToastMessage] = useState<{
     text: string;
@@ -40,9 +44,13 @@ export default function AdminLedgerPage() {
   };
 
   const ledgerQuery = useQuery({
-    queryKey: ["admin-ledger", "list"],
+    queryKey: ["admin-ledger", "list", debouncedSearch, statusFilter],
     queryFn: async () => {
-      const res = await api.ledger.list({ limit: 100 });
+      const res = await api.ledger.list({
+        limit: 100,
+        ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+        ...(statusFilter !== "ALL" ? { status: statusFilter } : {}),
+      });
       const raw = Array.isArray(res?.data) ? res.data : [];
       return raw.map(mapBackendLedgerToWebRow);
     },
@@ -150,7 +158,7 @@ export default function AdminLedgerPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-[1440px] mx-auto select-none">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1440px] w-full mx-auto select-none">
       {toastMessage && (
         <div
           role="status"
@@ -308,31 +316,25 @@ export default function AdminLedgerPage() {
       {/* SEARCH & FILTER BAR */}
       <section className="p-3 bg-white rounded-[10px] border border-[#E4E0DB] flex flex-col md:flex-row items-center justify-between gap-3 shadow-xs">
         <div className="flex flex-1 items-center gap-2.5 w-full md:w-auto">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-[#6B6667] absolute left-3 top-2.5 pointer-events-none" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search by vendor name or ID..."
-              className="w-full h-9 pl-9 pr-3 bg-white text-xs text-[#111111] placeholder:text-[#6B6667] rounded-[8px] border border-[#E4E0DB] focus:border-[#FF5A1F] focus:ring-1 focus:ring-[#FF5A1F] outline-none"
-            />
-          </div>
+          <SearchInput
+            value={searchTerm}
+            onChange={setSearchTerm}
+            placeholder="Search ledger by vendor boutique name or ID..."
+            className="flex-1 max-w-md"
+          />
 
-          <div className="relative min-w-[180px]">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full h-9 pl-3 pr-8 bg-white text-xs font-medium text-[#111111] rounded-[8px] border border-[#E4E0DB] hover:bg-[#F7F7F5] focus:border-[#FF5A1F] outline-none cursor-pointer appearance-none"
-            >
-              <option value="ALL">All Settlement Statuses</option>
-              <option value="CYCLE_ACCRUING">Cycle Accruing</option>
-              <option value="READY_FOR_TRANSFER">Ready for Transfer</option>
-              <option value="TRANSFERRED">Transferred</option>
-              <option value="HOLD">Hold</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={statusFilter}
+            onChange={setStatusFilter}
+            ariaLabel="Filter ledger by settlement status"
+            options={[
+              { value: "ALL", label: "All Settlement Statuses" },
+              { value: "CYCLE_ACCRUING", label: "Cycle Accruing" },
+              { value: "READY_FOR_TRANSFER", label: "Ready for Transfer" },
+              { value: "TRANSFERRED", label: "Transferred" },
+              { value: "HOLD", label: "Hold" },
+            ]}
+          />
         </div>
 
         {(searchTerm || statusFilter !== "ALL") && (

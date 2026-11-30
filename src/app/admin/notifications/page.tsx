@@ -26,6 +26,9 @@ import {
 } from "@/types/notifications";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { CustomSelect } from "@/components/ui/CustomSelect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { api } from "@/lib/api";
 
 export default function AdminNotificationsPage() {
@@ -33,6 +36,7 @@ export default function AdminNotificationsPage() {
   const [selectedNotification, setSelectedNotification] =
     useState<OperationalNotification | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>("");
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
@@ -45,8 +49,14 @@ export default function AdminNotificationsPage() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const notificationsQuery = useQuery({
-    queryKey: ["admin-notifications"],
-    queryFn: () => api.notifications.list({ limit: 100 }),
+    queryKey: ["admin-notifications", debouncedSearch, categoryFilter, roleFilter],
+    queryFn: () =>
+      api.notifications.list({
+        limit: 100,
+        ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+        ...(categoryFilter !== "ALL" ? { category: categoryFilter } : {}),
+        ...(roleFilter !== "ALL" ? { role: roleFilter } : {}),
+      }),
     staleTime: 15_000,
     retry: 1,
   });
@@ -261,30 +271,34 @@ export default function AdminNotificationsPage() {
               <label className="text-[11px] text-[#6B6667] font-medium uppercase tracking-wider">
                 Target Scope
               </label>
-              <select
+              <CustomSelect
+                fullWidth
                 value={broadcastScope}
-                onChange={(e) => setBroadcastScope(e.target.value)}
-                className="h-[38px] px-3 text-xs bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] focus:outline-none focus:border-[#FF5A1F] text-[#111111] cursor-pointer"
-              >
-                <option value="All Hubs & Fleets">All Hubs & Fleets</option>
-                <option value="Bandra West Node">Bandra West Node</option>
-                <option value="Fleet Only (Drivers)">Fleet Only (Drivers)</option>
-                <option value="Boutique Merchants">Boutique Merchants</option>
-              </select>
+                onChange={setBroadcastScope}
+                ariaLabel="Target Scope"
+                options={[
+                  { value: "All Hubs & Fleets", label: "All Hubs & Fleets" },
+                  { value: "Bandra West Node", label: "Bandra West Node" },
+                  { value: "Fleet Only (Drivers)", label: "Fleet Only (Drivers)" },
+                  { value: "Boutique Merchants", label: "Boutique Merchants" },
+                ]}
+              />
             </div>
             <div className="md:col-span-2 flex flex-col gap-1">
               <label className="text-[11px] text-[#6B6667] font-medium uppercase tracking-wider">
                 Severity
               </label>
-              <select
+              <CustomSelect
+                fullWidth
                 value={broadcastSeverity}
-                onChange={(e) => setBroadcastSeverity(e.target.value)}
-                className="h-[38px] px-3 text-xs bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] focus:outline-none focus:border-[#FF5A1F] text-[#111111] cursor-pointer"
-              >
-                <option value="Informational">Informational</option>
-                <option value="Operational Warning">Operational Warning</option>
-                <option value="Critical">Critical</option>
-              </select>
+                onChange={setBroadcastSeverity}
+                ariaLabel="Severity"
+                options={[
+                  { value: "Informational", label: "Informational" },
+                  { value: "Operational Warning", label: "Operational Warning" },
+                  { value: "Critical", label: "Critical" },
+                ]}
+              />
             </div>
             <div className="md:col-span-3 flex flex-col gap-1">
               <label className="text-[11px] text-[#6B6667] font-medium uppercase tracking-wider">
@@ -343,63 +357,53 @@ export default function AdminNotificationsPage() {
       <section className="bg-white border border-[#E4E0DB] rounded-[10px] p-3 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
           {/* Keyword search */}
-          <div className="relative w-64">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B6667]" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search notifications..."
-              className="w-full h-[36px] pl-9 pr-3 text-xs bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] focus:outline-none focus:border-[#FF5A1F] focus:bg-white text-[#111111] placeholder:text-[#6B6667]"
-            />
-          </div>
+          <SearchInput
+            value={searchTerm}
+            onChange={setSearchTerm}
+            placeholder="Search notifications by title, recipient, or message..."
+            className="w-72"
+          />
 
           {/* Category filter */}
-          <div className="relative">
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="h-[36px] pl-3 pr-8 text-xs bg-white border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:outline-none focus:border-[#FF5A1F] appearance-none cursor-pointer"
-            >
-              <option value="ALL">All Categories</option>
-              <option value="KYC">KYC</option>
-              <option value="Assignment">Assignment</option>
-              <option value="Order Updates">Order Updates</option>
-              <option value="System Alerts">System Alerts</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6B6667] pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={categoryFilter}
+            onChange={setCategoryFilter}
+            ariaLabel="Filter notifications by category"
+            options={[
+              { value: "ALL", label: "All Categories" },
+              { value: "KYC", label: "KYC" },
+              { value: "Assignment", label: "Assignment" },
+              { value: "Order Updates", label: "Order Updates" },
+              { value: "System Alerts", label: "System Alerts" },
+            ]}
+          />
 
           {/* Target Role filter */}
-          <div className="relative">
-            <select
-              value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
-              className="h-[36px] pl-3 pr-8 text-xs bg-white border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:outline-none focus:border-[#FF5A1F] appearance-none cursor-pointer"
-            >
-              <option value="ALL">All Roles</option>
-              <option value="Driver">Driver</option>
-              <option value="Customer">Customer</option>
-              <option value="Vendor">Vendor</option>
-              <option value="Central Admin">Central Admin</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6B6667] pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={roleFilter}
+            onChange={setRoleFilter}
+            ariaLabel="Filter notifications by role"
+            options={[
+              { value: "ALL", label: "All Roles" },
+              { value: "Driver", label: "Driver" },
+              { value: "Customer", label: "Customer" },
+              { value: "Vendor", label: "Vendor" },
+              { value: "Central Admin", label: "Central Admin" },
+            ]}
+          />
 
           {/* Delivery Status filter */}
-          <div className="relative">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-[36px] pl-3 pr-8 text-xs bg-white border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:outline-none focus:border-[#FF5A1F] appearance-none cursor-pointer"
-            >
-              <option value="ALL">All Delivery Statuses</option>
-              <option value="Delivered">Delivered</option>
-              <option value="Queued">Queued / Pending</option>
-              <option value="Failed">Failed / Retrying</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6B6667] pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={statusFilter}
+            onChange={setStatusFilter}
+            ariaLabel="Filter notifications by delivery status"
+            options={[
+              { value: "ALL", label: "All Delivery Statuses" },
+              { value: "Delivered", label: "Delivered" },
+              { value: "Queued", label: "Queued / Pending" },
+              { value: "Failed", label: "Failed / Retrying" },
+            ]}
+          />
         </div>
 
         {/* Clear Filters */}

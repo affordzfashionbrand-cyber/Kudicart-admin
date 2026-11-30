@@ -476,7 +476,7 @@ export const api = {
   users: {
     list: async (params: Record<string, any> = {}) => {
       const qs = new URLSearchParams(params).toString();
-      return request<{ data: any[]; total: number; page: number; limit: number }>(
+      return request<{ data: any[]; total: number; page: number; limit: number; totalPages?: number }>(
         `/admin/users${qs ? `?${qs}` : ""}`
       );
     },
@@ -585,13 +585,22 @@ export const api = {
   },
 
   hubs: {
-    list: async (includeInactive: boolean = false) => {
-      const qs = includeInactive ? "?includeInactive=true" : "";
+    list: async (
+      paramsOrIncludeInactive: boolean | { includeInactive?: boolean; search?: string } = false
+    ) => {
+      const query = new URLSearchParams();
+      if (typeof paramsOrIncludeInactive === "boolean") {
+        if (paramsOrIncludeInactive) query.set("includeInactive", "true");
+      } else {
+        if (paramsOrIncludeInactive?.includeInactive) query.set("includeInactive", "true");
+        if (paramsOrIncludeInactive?.search?.trim()) query.set("search", paramsOrIncludeInactive.search.trim());
+      }
+      const qs = query.toString();
       return request<{
         success: boolean;
         data: DarkStoreHub[];
         total: number;
-      }>(`/admin/hubs${qs}`);
+      }>(`/admin/hubs${qs ? `?${qs}` : ""}`);
     },
     create: async (payload: CreateDarkStoreHubInput) => {
       return request<{
@@ -839,6 +848,18 @@ export const api = {
         }
       );
     },
+    updateAccountStatus: async (
+      id: string,
+      payload: { status: "ACTIVE" | "SUSPENDED"; reason?: string }
+    ) => {
+      return request<{ success: boolean; message: string; driver?: any }>(
+        `/admin/delivery-partners/${encodeURIComponent(id)}/status`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
     getDeliveryStats: async (id: string) => {
       return request<DriverDeliveryStats>(
         `/admin/delivery-partners/${id}/delivery-stats`
@@ -941,7 +962,14 @@ export const api = {
   support: {
     list: async (params: Record<string, any> = {}) => {
       const qs = new URLSearchParams(params).toString();
-      return request<{ data: any[]; total: number; page: number; limit: number }>(
+      return request<{
+        data: any[];
+        total: number;
+        page?: number;
+        limit?: number;
+        counts?: { all: number; open: number; inProgress: number; resolved: number; closed: number };
+        sourceCounts?: { all: number; customer: number; driver: number };
+      }>(
         `/admin/support/tickets${qs ? `?${qs}` : ""}`
       );
     },
@@ -963,16 +991,22 @@ export const api = {
   },
 
   userAccess: {
-    listUsers: async () => {
-      return request<{ data: any[]; total: number }>("/admin/user-access/users");
+    listUsers: async (params: Record<string, any> = {}) => {
+      const qs = new URLSearchParams(params).toString();
+      return request<{ data: any[]; total: number }>(
+        `/admin/user-access/users${qs ? `?${qs}` : ""}`
+      );
     },
     inviteUser: async (payload: {
       name: string;
       email: string;
       role: string;
-      department: string;
+      roleId?: string;
+      password?: string;
+      department?: string;
+      status?: "ACTIVE" | "INACTIVE" | "SUSPENDED";
     }) => {
-      return request<{ success: boolean; user: any }>(
+      return request<{ success: boolean; message?: string; user: any; temporaryPassword?: string }>(
         "/admin/user-access/users",
         {
           method: "POST",
@@ -980,28 +1014,68 @@ export const api = {
         }
       );
     },
-    updateRole: async (id: string, role: string) => {
+    updateRole: async (
+      id: string,
+      payloadOrRole: string | { role?: string; roleId?: string; status?: string }
+    ) => {
+      const body =
+        typeof payloadOrRole === "string" ? { role: payloadOrRole } : payloadOrRole;
       return request<{ success: boolean; user: any }>(
         `/admin/user-access/users/${id}/role`,
         {
           method: "PATCH",
-          body: JSON.stringify({ role }),
+          body: JSON.stringify(body),
         }
       );
     },
     listRoles: async () => {
-      return request<{ data: any[]; total: number }>("/admin/user-access/roles");
+      return request<{ data: any[]; total: number; modules?: any[] }>("/admin/user-access/roles");
+    },
+    createRole: async (payload: {
+      name: string;
+      description?: string;
+      permissions?: Record<string, string[]>;
+    }) => {
+      return request<{ success: boolean; message?: string; role: any }>(
+        "/admin/user-access/roles",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+    updateRoleDef: async (
+      id: string,
+      payload: { name?: string; description?: string }
+    ) => {
+      return request<{ success: boolean; message?: string; role: any }>(
+        `/admin/user-access/roles/${id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+    deleteRole: async (id: string) => {
+      return request<{ success: boolean; message?: string }>(
+        `/admin/user-access/roles/${id}`,
+        {
+          method: "DELETE",
+        }
+      );
     },
     listPermissions: async () => {
-      return request<{ data: any[]; total: number }>(
-        "/admin/user-access/permissions"
-      );
+      return request<{
+        data: Record<string, Record<string, string[]>>;
+        roles?: any[];
+        modules?: any[];
+      }>("/admin/user-access/permissions");
     },
     updatePermissions: async (payload: {
       roleId: string;
       permissions: Record<string, string[]>;
     }) => {
-      return request<{ success: boolean; message?: string; data?: any }>(
+      return request<{ success: boolean; message?: string; permissions?: any }>(
         "/admin/user-access/permissions",
         {
           method: "PUT",
@@ -1013,21 +1087,42 @@ export const api = {
 
   reports: {
     getMetrics: async (
-      category: "ORDERS" | "VENDORS" | "DRIVERS" | "CATALOG" = "ORDERS",
-      range: string = "THIS_MONTH"
+      category: "ORDERS" | "VENDORS" | "DRIVERS" | "REVIEWS" | "CATALOG" = "ORDERS",
+      rangeOrParams:
+        | string
+        | { dateRange?: string; startDate?: string; endDate?: string } = "MONTH"
     ) => {
+      const qs = new URLSearchParams();
+      if (typeof rangeOrParams === "string") {
+        qs.set("dateRange", rangeOrParams);
+      } else {
+        if (rangeOrParams.dateRange) qs.set("dateRange", rangeOrParams.dateRange);
+        if (rangeOrParams.startDate) qs.set("startDate", rangeOrParams.startDate);
+        if (rangeOrParams.endDate) qs.set("endDate", rangeOrParams.endDate);
+      }
       return request<any>(
-        `/admin/reports/${encodeURIComponent(category)}?dateRange=${encodeURIComponent(range)}`
+        `/admin/reports/${encodeURIComponent(category)}?${qs.toString()}`
       );
     },
-  },
-
-  audit: {
-    list: async (params: Record<string, any> = {}) => {
-      const qs = new URLSearchParams(params).toString();
-      return request<{ data: any[]; total: number; page: number; limit: number }>(
-        `/admin/audit${qs ? `?${qs}` : ""}`
+    downloadCsv: async (
+      category: "ORDERS" | "VENDORS" | "DRIVERS" | "REVIEWS" | "CATALOG",
+      params: { dateRange?: string; startDate?: string; endDate?: string } = {}
+    ) => {
+      const qs = new URLSearchParams();
+      if (params.dateRange) qs.set("dateRange", params.dateRange);
+      if (params.startDate) qs.set("startDate", params.startDate);
+      if (params.endDate) qs.set("endDate", params.endDate);
+      const token = getAuthToken();
+      const res = await fetch(
+        `${API_BASE_URL}/admin/reports/${encodeURIComponent(category)}/export?${qs.toString()}`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        }
       );
+      if (!res.ok) {
+        throw new Error(`Export failed with HTTP ${res.status}`);
+      }
+      return res.text();
     },
   },
 
@@ -1062,15 +1157,35 @@ export const api = {
   },
 
   settings: {
-    getPreferences: async () => {
-      return request<any>("/admin/settings/preferences");
+    getProfile: async () => {
+      return request<{
+        profile: any;
+        activeSession: any;
+        sessionHistory: any[];
+      }>("/admin/settings/profile");
     },
-    savePreferences: async (prefs: any) => {
-      return request<{ success: boolean; preferences: any }>(
-        "/admin/settings/preferences",
+    updateProfile: async (payload: { displayName?: string; email?: string }) => {
+      return request<{ success: boolean; message?: string; profile?: any }>(
+        "/admin/settings/profile",
         {
-          method: "PUT",
-          body: JSON.stringify(prefs),
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+    rotateSession: async () => {
+      return request<{ success: boolean; message?: string; token?: string; session?: any }>(
+        "/admin/settings/sessions/rotate",
+        {
+          method: "POST",
+        }
+      );
+    },
+    revokeAllSessions: async () => {
+      return request<{ success: boolean; revokedCount?: number; message?: string }>(
+        "/admin/settings/sessions/revoke-all",
+        {
+          method: "POST",
         }
       );
     },
@@ -1142,6 +1257,7 @@ export const api = {
   marketing: {
     // Banners
     getBanners: async (params?: {
+      targetApp?: "CUSTOMER" | "DRIVER" | string;
       placement?: string;
       targetGender?: string;
       isActive?: boolean | string;
@@ -1149,6 +1265,7 @@ export const api = {
       vendorId?: string;
     }) => {
       const q = new URLSearchParams();
+      if (params?.targetApp) q.set("targetApp", params.targetApp);
       if (params?.placement) q.set("placement", params.placement);
       if (params?.targetGender) q.set("targetGender", params.targetGender);
       if (params?.isActive !== undefined) q.set("isActive", String(params.isActive));

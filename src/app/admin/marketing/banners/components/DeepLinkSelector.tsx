@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { Search, Link as LinkIcon, Tag, ShoppingBag, FolderTree, ExternalLink, Ban } from "lucide-react";
+import { CascadingCategorySelector } from "@/components/admin/CascadingCategorySelector";
 import { api } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
 import type { DeepLinkActionType } from "@/types/marketing";
@@ -128,26 +129,22 @@ export function DeepLinkSelector({
         {actionType === "CATEGORY" && (
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-[#2C2B29]">Select Target Category</label>
-            <select
-              value={categoryId || actionValue || ""}
-              onChange={(e) => {
-                const catId = e.target.value;
-                const cat = categories.find((c) => c.id === catId || c.slug === catId);
-                onChange({
-                  actionType: "CATEGORY",
-                  actionValue: cat?.slug || catId,
-                  categoryId: catId,
-                });
-              }}
-              className="w-full rounded-lg border border-[#D5D0C7] bg-white px-3 py-2 text-sm text-[#2C2B29] focus:border-[#E05A47] focus:outline-none"
-            >
-              <option value="">-- Choose Category Catalog --</option>
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.name} ({cat.gender || "All"})
-                </option>
-              ))}
-            </select>
+            {loadingCategories ? (
+              <div className="h-9 rounded-lg bg-white border border-[#E4E0DB] animate-pulse" />
+            ) : (
+              <CascadingCategorySelector
+                categories={categories}
+                value={categoryId || ""}
+                allowIntermediateSelection={true}
+                onChange={(catId, selectedCat) => {
+                  onChange({
+                    actionType: "CATEGORY",
+                    actionValue: selectedCat?.slug || catId,
+                    categoryId: catId,
+                  });
+                }}
+              />
+            )}
           </div>
         )}
 

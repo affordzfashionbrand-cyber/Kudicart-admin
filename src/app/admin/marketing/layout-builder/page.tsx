@@ -66,7 +66,7 @@ export default function LayoutBuilderPage() {
   const enabledCount = sections.filter((s) => s.isEnabled).length;
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1440px] w-full mx-auto">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

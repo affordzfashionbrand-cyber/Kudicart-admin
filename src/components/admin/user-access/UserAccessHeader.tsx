@@ -22,14 +22,14 @@ export function UserAccessHeader({ activeTab }: UserAccessHeaderProps) {
       label: "Roles",
       href: "/admin/user-access/roles",
       icon: Key,
-      badge: "O-002",
+      badge: null as string | null,
     },
     {
       id: "permissions",
       label: "Permissions",
       href: "/admin/user-access/permissions",
       icon: SlidersHorizontal,
-      badge: "O-002",
+      badge: null as string | null,
     },
   ];
 
@@ -40,14 +40,14 @@ export function UserAccessHeader({ activeTab }: UserAccessHeaderProps) {
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="text-[26px] font-semibold text-[#111111] tracking-tight">
-              User &amp; Access
+              Roles &amp; Permissions
             </h1>
             <span className="px-2.5 py-0.5 rounded-[6px] text-xs font-medium bg-[#FFF0E8] text-[#D94B17] border border-[#FF5A1F]/20">
               System Control
             </span>
           </div>
           <p className="text-xs text-[#6B6667] mt-1">
-            Manage Admin Accounts, Roles, And Module Permissions.
+            Manage Admin Employees, Vendor Partner Accounts, Custom Roles, and Module Permissions.
           </p>
         </div>
       </div>

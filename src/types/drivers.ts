@@ -24,6 +24,7 @@ export interface DeliveryPartner {
   isOnline: boolean;
   completedDeliveries: number;
   kycStatus: KycStatus;
+  accountStatus?: 'ACTIVE' | 'SUSPENDED' | string;
   statusText?: 'Standby' | 'Active Delivery' | 'Offline';
   rating: number;
 }

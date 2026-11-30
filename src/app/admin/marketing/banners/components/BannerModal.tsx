@@ -3,11 +3,13 @@
 import React, { useState } from "react";
 import { X, Upload, Image as ImageIcon, Sparkles, Calendar, Layers, Eye } from "lucide-react";
 import { api } from "@/lib/api";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { DeepLinkSelector } from "./DeepLinkSelector";
-import type { BannerPlacement, CreateBannerInput, DeepLinkActionType, HomeBanner } from "@/types/marketing";
+import type { BannerPlacement, BannerTargetApp, CreateBannerInput, DeepLinkActionType, HomeBanner } from "@/types/marketing";
 
 interface BannerModalProps {
   banner?: HomeBanner | null;
+  targetApp?: BannerTargetApp;
   isOpen: boolean;
   onClose: () => void;
   onSaved: () => void;
@@ -15,10 +17,13 @@ interface BannerModalProps {
 
 export function BannerModal({
   banner,
+  targetApp = "CUSTOMER",
   isOpen,
   onClose,
   onSaved,
 }: BannerModalProps) {
+  const effectiveTargetApp: BannerTargetApp = banner?.targetApp || targetApp;
+  const isDriverBanner = effectiveTargetApp === "DRIVER";
   const isEditing = Boolean(banner);
 
   const [placement, setPlacement] = useState<BannerPlacement>(
@@ -42,7 +47,7 @@ export function BannerModal({
 
   // Deep Link States
   const [actionType, setActionType] = useState<DeepLinkActionType>(
-    banner?.actionType || "CATEGORY"
+    banner?.actionType || (isDriverBanner ? "NONE" : "CATEGORY")
   );
   const [actionValue, setActionValue] = useState<string | undefined>(
     banner?.actionValue || undefined
@@ -94,6 +99,7 @@ export function BannerModal({
       setError(null);
 
       const payload: CreateBannerInput = {
+        targetApp: effectiveTargetApp,
         placement,
         tag: tag.trim() || undefined,
         title1: title1.trim(),
@@ -138,10 +144,18 @@ export function BannerModal({
             </div>
             <div>
               <h2 className="text-base font-semibold text-[#2C2B29]">
-                {isEditing ? "Edit Marketing Banner" : "New Campaign Banner"}
+                {isEditing
+                  ? isDriverBanner
+                    ? "Edit Driver App Banner"
+                    : "Edit Marketing Banner"
+                  : isDriverBanner
+                    ? "New Driver Campaign Banner"
+                    : "New Campaign Banner"}
               </h2>
               <p className="text-xs text-[#6E6B65]">
-                Configure real-time promotional banners, target placements, and deep links.
+                {isDriverBanner
+                  ? "Configure real-time driver incentives, fleet announcements, and in-app banners."
+                  : "Configure real-time promotional banners, target placements, and deep links."}
               </p>
             </div>
           </div>
@@ -165,38 +179,59 @@ export function BannerModal({
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Left Column: Form Details */}
             <div className="space-y-4 lg:col-span-7">
-              {/* Placement & Gender */}
+              {/* Placement & Target Audience */}
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-[#6E6B65] mb-1">
                     Placement
                   </label>
-                  <select
+                  <CustomSelect<BannerPlacement>
+                    fullWidth
                     value={placement}
-                    onChange={(e) => setPlacement(e.target.value as BannerPlacement)}
-                    className="w-full rounded-lg border border-[#D5D0C7] bg-white px-3 py-2 text-sm text-[#2C2B29] focus:border-[#E05A47] focus:outline-none"
-                  >
-                    <option value="HERO_CAROUSEL">Hero Carousel (Top)</option>
-                    <option value="EDITORIAL_STRIP">Editorial Strip</option>
-                    <option value="MODERN_REDEFINED">Modern Redefined</option>
-                    <option value="PROMO_POPUP">Promo Popup Modal</option>
-                  </select>
+                    onChange={setPlacement}
+                    ariaLabel="Banner placement"
+                    options={
+                      isDriverBanner
+                        ? [
+                            { value: "HERO_CAROUSEL", label: "Driver Home Carousel" },
+                            { value: "EDITORIAL_STRIP", label: "Incentive Strip" },
+                            { value: "PROMO_POPUP", label: "Shift / Bonus Alert Modal" },
+                          ]
+                        : [
+                            { value: "HERO_CAROUSEL", label: "Hero Carousel (Top)" },
+                            { value: "EDITORIAL_STRIP", label: "Editorial Strip" },
+                            { value: "MODERN_REDEFINED", label: "Modern Redefined" },
+                            { value: "PROMO_POPUP", label: "Promo Popup Modal" },
+                          ]
+                    }
+                  />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-[#6E6B65] mb-1">
-                    Target Gender
+                    {isDriverBanner ? "Target Fleet" : "Target Gender"}
                   </label>
-                  <select
+                  <CustomSelect
+                    fullWidth
                     value={targetGender}
-                    onChange={(e) => setTargetGender(e.target.value)}
-                    className="w-full rounded-lg border border-[#D5D0C7] bg-white px-3 py-2 text-sm text-[#2C2B29] focus:border-[#E05A47] focus:outline-none"
-                  >
-                    <option value="All">All Audiences</option>
-                    <option value="Women">Women</option>
-                    <option value="Men">Men</option>
-                    <option value="Kids">Kids</option>
-                  </select>
+                    onChange={setTargetGender}
+                    ariaLabel="Target audience"
+                    options={
+                      isDriverBanner
+                        ? [
+                            { value: "All", label: "All Drivers" },
+                            { value: "FULL_TIME", label: "Full-Time Drivers" },
+                            { value: "PART_TIME", label: "Part-Time Drivers" },
+                            { value: "EV", label: "EV Fleet" },
+                          ]
+                        : [
+                            { value: "All", label: "All Audiences" },
+                            { value: "Women", label: "Women" },
+                            { value: "Men", label: "Men" },
+                            { value: "Kids", label: "Kids" },
+                          ]
+                    }
+                  />
                 </div>
               </div>
 
@@ -288,19 +323,70 @@ export function BannerModal({
                 </p>
               </div>
 
-              {/* Deep Link Selector */}
-              <DeepLinkSelector
-                actionType={actionType}
-                actionValue={actionValue}
-                categoryId={categoryId}
-                productId={productId}
-                onChange={(data) => {
-                  setActionType(data.actionType);
-                  setActionValue(data.actionValue);
-                  setCategoryId(data.categoryId);
-                  setProductId(data.productId);
-                }}
-              />
+              {/* Deep Link Selector / Driver Navigation */}
+              {isDriverBanner ? (
+                <div className="space-y-3 rounded-xl border border-[#E4E0DB] bg-[#FAF8F5] p-4">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-[#6E6B65]">
+                      Driver App Tap Destination
+                    </label>
+                    <span className="text-xs text-[#A09C94]">Destination on banner tap</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {[
+                      { label: "Earnings Screen", action: "SEARCH_QUERY" as DeepLinkActionType, val: "Earnings" },
+                      { label: "Book Shifts", action: "SEARCH_QUERY" as DeepLinkActionType, val: "Slots" },
+                      { label: "External Link", action: "EXTERNAL_URL" as DeepLinkActionType, val: actionValue && actionValue.startsWith("http") ? actionValue : "https://" },
+                      { label: "Info Only (No Tap)", action: "NONE" as DeepLinkActionType, val: "" },
+                    ].map((opt) => {
+                      const active =
+                        actionType === opt.action &&
+                        (opt.action !== "SEARCH_QUERY" || actionValue === opt.val);
+                      return (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => {
+                            setActionType(opt.action);
+                            setActionValue(opt.val || undefined);
+                            setCategoryId(undefined);
+                            setProductId(undefined);
+                          }}
+                          className={`rounded-lg border px-3 py-2 text-xs font-medium transition-all ${
+                            active
+                              ? "border-[#E05A47] bg-[#FFF5F3] text-[#E05A47] font-semibold"
+                              : "border-[#E4E0DB] bg-white text-[#6E6B65] hover:border-[#CDC8C0]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {actionType === "EXTERNAL_URL" && (
+                    <input
+                      type="url"
+                      value={actionValue || ""}
+                      onChange={(e) => setActionValue(e.target.value)}
+                      placeholder="https://kudicart.com/driver-incentives"
+                      className="w-full rounded-lg border border-[#D5D0C7] bg-white px-3 py-2 text-xs text-[#2C2B29] focus:border-[#E05A47] focus:outline-none"
+                    />
+                  )}
+                </div>
+              ) : (
+                <DeepLinkSelector
+                  actionType={actionType}
+                  actionValue={actionValue}
+                  categoryId={categoryId}
+                  productId={productId}
+                  onChange={(data) => {
+                    setActionType(data.actionType);
+                    setActionValue(data.actionValue);
+                    setCategoryId(data.categoryId);
+                    setProductId(data.productId);
+                  }}
+                />
+              )}
 
               {/* Scheduling & Order */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

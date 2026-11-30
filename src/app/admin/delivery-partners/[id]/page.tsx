@@ -435,6 +435,7 @@ function normalizePartnerDetail(raw: any): DeliveryPartnerDetail {
 
   return {
     ...raw,
+    accountStatus: raw.accountStatus || "ACTIVE",
     name: raw.fullName || raw.name || "Delivery Partner",
     fullName: raw.fullName || raw.name || "Delivery Partner",
     dob: raw.dob || null,
@@ -697,6 +698,9 @@ export default function AdminDeliveryPartnerDetailPage() {
   const [rejectionReason, setRejectionReason] = useState<string>("");
   const [rejectionError, setRejectionError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [showSuspendModal, setShowSuspendModal] = useState<boolean>(false);
+  const [suspendReason, setSuspendReason] = useState<string>("");
+  const [suspendingAccount, setSuspendingAccount] = useState<boolean>(false);
 
   // High-Resolution Image Lightbox Modal
   const [inspectDoc, setInspectDoc] = useState<{
@@ -999,20 +1003,26 @@ export default function AdminDeliveryPartnerDetailPage() {
               {partner.driverCode}
             </span>
             <StatusBadge status={partner.kycStatus} variant="kyc" />
-            <span
-              className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-0.5 rounded-full border ${
-                partner.isOnline
-                  ? "bg-[#ECFDF5] text-[#20885A] border-[#A7F3D0]"
-                  : "bg-[#F7F7F5] text-[#6B6667] border-[#E4E0DB]"
-              }`}
-            >
+            {partner.accountStatus === "SUSPENDED" ? (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FEF2F2] text-[#DA1E28] border border-[#FECACA]">
+                Account Suspended
+              </span>
+            ) : (
               <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  partner.isOnline ? "bg-[#20885A]" : "bg-[#6B6667]"
+                className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-0.5 rounded-full border ${
+                  partner.isOnline
+                    ? "bg-[#ECFDF5] text-[#20885A] border-[#A7F3D0]"
+                    : "bg-[#F7F7F5] text-[#6B6667] border-[#E4E0DB]"
                 }`}
-              />
-              <span>{partner.isOnline ? "Active Online" : "Offline"}</span>
-            </span>
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    partner.isOnline ? "bg-[#20885A]" : "bg-[#6B6667]"
+                  }`}
+                />
+                <span>{partner.isOnline ? "Active Online" : "Offline"}</span>
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#6B6667]">
@@ -1062,6 +1072,20 @@ export default function AdminDeliveryPartnerDetailPage() {
               <span>In Review</span>
             </span>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              setSuspendReason("");
+              setShowSuspendModal(true);
+            }}
+            className={`h-8 px-3 rounded-[8px] border text-xs font-medium transition-colors ${
+              partner.accountStatus === "SUSPENDED"
+                ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#20885A] hover:bg-[#20885A] hover:text-white"
+                : "border-[#FCA5A5] bg-[#FEF2F2] text-[#DA1E28] hover:bg-[#DA1E28] hover:text-white"
+            }`}
+          >
+            {partner.accountStatus === "SUSPENDED" ? "Reactivate Account" : "Suspend Account"}
+          </button>
         </div>
       </div>
 
@@ -2976,6 +3000,88 @@ export default function AdminDeliveryPartnerDetailPage() {
                 className="h-8 px-4 bg-white border border-[#E4E0DB] text-[#111111] rounded-[8px] text-xs font-semibold hover:bg-[#F7F7F5] transition-colors"
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showSuspendModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-[12px] max-w-md w-full p-5 space-y-4 border border-[#E4E0DB] shadow-xl">
+            <h3 className="text-sm font-semibold text-[#111111]">
+              {partner.accountStatus === "SUSPENDED"
+                ? "Reactivate Delivery Partner Account"
+                : "Suspend Delivery Partner Account"}
+            </h3>
+            <p className="text-xs text-[#6B6667]">
+              {partner.accountStatus === "SUSPENDED"
+                ? `Reactivating ${partner.fullName} will allow them to sign in, go online, and accept deliveries.`
+                : `Suspending ${partner.fullName} will immediately set them offline and block dispatch assignments.`}
+            </p>
+            {partner.accountStatus !== "SUSPENDED" && (
+              <div>
+                <label className="block text-[11px] font-medium text-[#111111] mb-1">
+                  Suspension Reason (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={suspendReason}
+                  onChange={(e) => setSuspendReason(e.target.value)}
+                  placeholder="e.g. Policy violation or expired documents"
+                  className="w-full h-9 px-3 rounded-[8px] border border-[#E4E0DB] bg-[#F7F7F5] text-xs text-[#111111] focus:bg-white focus:border-[#FF5A1F] outline-none"
+                />
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowSuspendModal(false)}
+                disabled={suspendingAccount}
+                className="h-9 px-3.5 rounded-[8px] border border-[#E4E0DB] text-xs font-medium text-[#6B6667] hover:bg-[#F7F7F5]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={suspendingAccount}
+                onClick={async () => {
+                  setSuspendingAccount(true);
+                  const nextStatus = partner.accountStatus === "SUSPENDED" ? "ACTIVE" : "SUSPENDED";
+                  try {
+                    await api.deliveryPartners.updateAccountStatus(partner.id, {
+                      status: nextStatus,
+                      reason:
+                        nextStatus === "SUSPENDED"
+                          ? suspendReason.trim() || "Suspended by Admin"
+                          : "Reactivated by Admin",
+                    });
+                    setPartner((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            accountStatus: nextStatus,
+                            isOnline: nextStatus === "SUSPENDED" ? false : prev.isOnline,
+                          }
+                        : prev
+                    );
+                    setShowSuspendModal(false);
+                  } catch (err: any) {
+                    setActionError(err?.message || "Failed to update partner account status.");
+                  } finally {
+                    setSuspendingAccount(false);
+                  }
+                }}
+                className={`h-9 px-4 rounded-[8px] text-xs font-medium text-white transition-colors disabled:opacity-50 ${
+                  partner.accountStatus === "SUSPENDED"
+                    ? "bg-[#20885A] hover:bg-[#166534]"
+                    : "bg-[#DA1E28] hover:bg-[#B0161E]"
+                }`}
+              >
+                {suspendingAccount
+                  ? "Updating..."
+                  : partner.accountStatus === "SUSPENDED"
+                    ? "Confirm Reactivate"
+                    : "Confirm Suspend"}
               </button>
             </div>
           </div>

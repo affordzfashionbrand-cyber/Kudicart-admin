@@ -20,6 +20,9 @@ import {
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { CustomSelect } from "@/components/ui/CustomSelect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { formatINR } from "@/lib/utils";
 import { api } from "@/lib/api";
 import {
@@ -33,6 +36,7 @@ export default function AdminPaymentsPage() {
     null
   );
   const [searchTerm, setSearchTerm] = useState<string>("");
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
   const [methodFilter, setMethodFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [dateFilter, setDateFilter] = useState<string>("ALL");
@@ -49,9 +53,14 @@ export default function AdminPaymentsPage() {
   };
 
   const paymentsQuery = useQuery({
-    queryKey: ["admin-payments", "list"],
+    queryKey: ["admin-payments", "list", debouncedSearch, methodFilter, statusFilter],
     queryFn: async () => {
-      const res = await api.payments.list({ limit: 100 });
+      const res = await api.payments.list({
+        limit: 100,
+        ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+        ...(methodFilter !== "ALL" ? { method: methodFilter } : {}),
+        ...(statusFilter !== "ALL" ? { status: statusFilter } : {}),
+      });
       const raw = Array.isArray(res?.data) ? res.data : [];
       return raw.map(mapBackendPaymentToWebRecord);
     },
@@ -171,7 +180,7 @@ export default function AdminPaymentsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-[1440px] mx-auto select-none">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1440px] w-full mx-auto select-none">
       {toastMessage && (
         <div
           role="status"
@@ -202,18 +211,16 @@ export default function AdminPaymentsPage() {
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-          <div className="relative">
-            <select
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 rounded-[8px] border border-[#E4E0DB] bg-white text-[#111111] text-xs font-medium hover:bg-[#F7F7F5] transition-colors appearance-none cursor-pointer focus:outline-none focus:border-[#FF5A1F]"
-            >
-              <option value="ALL">All Time</option>
-              <option value="TODAY">Today</option>
-              <option value="PAST_7_DAYS">Past 7 Days</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={dateFilter}
+            onChange={setDateFilter}
+            ariaLabel="Filter payments by date range"
+            options={[
+              { value: "ALL", label: "All Time" },
+              { value: "TODAY", label: "Today" },
+              { value: "PAST_7_DAYS", label: "Past 7 Days" },
+            ]}
+          />
 
           <button
             onClick={() => {
@@ -350,54 +357,46 @@ export default function AdminPaymentsPage() {
       {/* SEARCH & FILTER TOOLBAR */}
       <section className="bg-white border border-[#E4E0DB] rounded-[10px] p-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
-          <div className="relative flex-1 min-w-[240px] max-w-md">
-            <Search className="w-4 h-4 text-[#6B6667] absolute left-3 top-2.5 pointer-events-none" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder="Search by Payment ID, Order ID, or customer name..."
-              className="w-full h-9 pl-9 pr-3 bg-white border border-[#E4E0DB] rounded-[8px] text-xs text-[#111111] placeholder:text-[#6B6667] focus:border-[#FF5A1F] focus:ring-1 focus:ring-[#FF5A1F] outline-none transition-all"
-            />
-          </div>
+          <SearchInput
+            value={searchTerm}
+            onChange={(val) => {
+              setSearchTerm(val);
+              setCurrentPage(1);
+            }}
+            placeholder="Search payments by Payment ID, Order ID, or customer name..."
+            className="flex-1 min-w-[240px] max-w-md"
+          />
 
-          <div className="relative">
-            <select
-              value={methodFilter}
-              onChange={(e) => {
-                setMethodFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="h-9 pl-3 pr-8 bg-white border border-[#E4E0DB] rounded-[8px] text-xs font-medium text-[#111111] hover:bg-[#F7F7F5] focus:border-[#FF5A1F] outline-none cursor-pointer appearance-none"
-            >
-              <option value="ALL">All Methods</option>
-              <option value="RAZORPAY">Razorpay Online</option>
-              <option value="COD">Cash on Delivery</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={methodFilter}
+            onChange={(val) => {
+              setMethodFilter(val);
+              setCurrentPage(1);
+            }}
+            ariaLabel="Filter payments by method"
+            options={[
+              { value: "ALL", label: "All Methods" },
+              { value: "RAZORPAY", label: "Razorpay Online" },
+              { value: "COD", label: "Cash on Delivery" },
+            ]}
+          />
 
-          <div className="relative">
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="h-9 pl-3 pr-8 bg-white border border-[#E4E0DB] rounded-[8px] text-xs font-medium text-[#111111] hover:bg-[#F7F7F5] focus:border-[#FF5A1F] outline-none cursor-pointer appearance-none"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="COMPLETED">Completed</option>
-              <option value="PENDING">Pending</option>
-              <option value="FAILED">Failed</option>
-              <option value="REFUND_PENDING">Refund Pending</option>
-              <option value="REFUNDED">Refunded</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={statusFilter}
+            onChange={(val) => {
+              setStatusFilter(val);
+              setCurrentPage(1);
+            }}
+            ariaLabel="Filter payments by status"
+            options={[
+              { value: "ALL", label: "All Statuses" },
+              { value: "COMPLETED", label: "Completed" },
+              { value: "PENDING", label: "Pending" },
+              { value: "FAILED", label: "Failed" },
+              { value: "REFUND_PENDING", label: "Refund Pending" },
+              { value: "REFUNDED", label: "Refunded" },
+            ]}
+          />
 
           {(searchTerm || methodFilter !== "ALL" || statusFilter !== "ALL") && (
             <button

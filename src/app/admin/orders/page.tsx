@@ -28,6 +28,9 @@ import {
 } from "@/lib/orderMappers";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { CustomSelect } from "@/components/ui/CustomSelect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { ManualDeliveryAssignmentDrawer } from "@/components/admin/ManualDeliveryAssignmentDrawer";
 import { useRealtimeOrderFeed } from "@/hooks/useRealtimeOrderFeed";
 import { formatINR } from "@/lib/utils";
@@ -64,13 +67,17 @@ function AdminMarketplaceOrdersContent() {
   // Filters & Pagination
   const [activeTab, setActiveTab] = useState<TabFilter>("ALL");
   const [searchQuery, setSearchQuery] = useState(() => urlSearchParam || "");
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
   const [statusFilter, setStatusFilter] = useState<string>(() => urlStatusParam || "ALL");
   const [fulfillmentFilter, setFulfillmentFilter] = useState<string>("ALL");
   const [dateRangeFilter, setDateRangeFilter] = useState<string>("ALL");
   const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
-    if (urlStatusParam && CANONICAL_STATUS_TABS.some((t) => t.id === urlStatusParam)) {
+    if (
+      urlStatusParam &&
+      (urlStatusParam === "ACTIVE" || CANONICAL_STATUS_TABS.some((t) => t.id === urlStatusParam))
+    ) {
       setStatusFilter(urlStatusParam);
       setActiveTab("ALL");
     }
@@ -94,10 +101,17 @@ function AdminMarketplaceOrdersContent() {
     setTimeout(() => setToastMessage(null), 4000);
   };
 
+  const effectiveStatus = activeTab !== "ALL" ? activeTab : statusFilter;
+
   const ordersQuery = useQuery({
-    queryKey: ["admin-orders", "list"],
+    queryKey: ["admin-orders", "list", debouncedSearch, effectiveStatus, fulfillmentFilter],
     queryFn: async () => {
-      const res = await api.orders.list({ limit: 100 });
+      const res = await api.orders.list({
+        limit: 100,
+        ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+        ...(effectiveStatus !== "ALL" ? { status: effectiveStatus } : {}),
+        ...(fulfillmentFilter !== "ALL" ? { fulfillmentType: fulfillmentFilter } : {}),
+      });
       const raw = Array.isArray(res?.data) ? res.data : [];
       return raw.map(mapBackendOrderToWebOrder);
     },
@@ -410,71 +424,61 @@ function AdminMarketplaceOrdersContent() {
       <div className="p-3 bg-white rounded-[10px] border border-[#E4E0DB] flex flex-wrap items-center justify-between gap-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-2.5 flex-1">
           {/* Search Input */}
-          <div className="relative min-w-[260px] flex-1 max-w-sm">
-            <Search className="w-4 h-4 text-[#6B6667] absolute left-3 top-2.5 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by order ID, customer, vendor..."
-              className="w-full h-9 pl-9 pr-3 rounded-[8px] border border-[#E4E0DB] bg-white text-xs text-[#111111] placeholder:text-[#6B6667] focus:border-[#FF5A1F] focus:ring-1 focus:ring-[#FF5A1F] outline-none transition-all"
-            />
-          </div>
+          <SearchInput
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="Search orders by ID, split group, customer, or vendor..."
+            className="min-w-[260px] flex-1 max-w-sm"
+          />
 
           {/* Status Dropdown */}
-          <div className="relative">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 rounded-[8px] border border-[#E4E0DB] bg-white text-xs text-[#111111] hover:bg-[#F7F7F5] focus:border-[#FF5A1F] outline-none appearance-none cursor-pointer"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="PLACED">Placed</option>
-              <option value="ACCEPTED">Accepted</option>
-              <option value="PREPARING">Preparing</option>
-              <option value="READY_FOR_PICKUP">Ready for Pickup</option>
-              <option value="ASSIGNED">Assigned</option>
-              <option value="PICKED_UP">Picked Up</option>
-              <option value="OUT_FOR_DELIVERY">Out for Delivery</option>
-              <option value="DELIVERED">Delivered</option>
-              <option value="RETURNING">Returning</option>
-              <option value="RETURNED">Returned</option>
-              <option value="CANCELLED">Cancelled</option>
-              <option value="FAILED">Failed</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={statusFilter}
+            onChange={setStatusFilter}
+            ariaLabel="Filter orders by status"
+            options={[
+              { value: "ALL", label: "All Statuses" },
+              { value: "ACTIVE", label: "Current / Active Orders" },
+              { value: "PLACED", label: "Placed" },
+              { value: "ACCEPTED", label: "Accepted" },
+              { value: "PREPARING", label: "Preparing" },
+              { value: "READY_FOR_PICKUP", label: "Ready for Pickup" },
+              { value: "ASSIGNED", label: "Assigned" },
+              { value: "PICKED_UP", label: "Picked Up" },
+              { value: "OUT_FOR_DELIVERY", label: "Out for Delivery" },
+              { value: "DELIVERED", label: "Delivered" },
+              { value: "RETURNING", label: "Returning" },
+              { value: "RETURNED", label: "Returned" },
+              { value: "CANCELLED", label: "Cancelled" },
+              { value: "FAILED", label: "Failed" },
+            ]}
+          />
 
           {/* Fulfillment Type Dropdown */}
-          <div className="relative">
-            <select
-              value={fulfillmentFilter}
-              onChange={(e) => setFulfillmentFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 rounded-[8px] border border-[#E4E0DB] bg-white text-xs text-[#111111] hover:bg-[#F7F7F5] focus:border-[#FF5A1F] outline-none appearance-none cursor-pointer"
-            >
-              <option value="ALL">All Fulfillment Channels</option>
-              <option value="DARK_STORE">Dark Store (60m)</option>
-              <option value="VENDOR">Vendor Boutique</option>
-              <option value="TRY_AND_BUY">Try &amp; Buy</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={fulfillmentFilter}
+            onChange={setFulfillmentFilter}
+            ariaLabel="Filter orders by fulfillment channel"
+            options={[
+              { value: "ALL", label: "All Fulfillment Channels" },
+              { value: "DARK_STORE", label: "Dark Store (60m)" },
+              { value: "VENDOR", label: "Vendor Boutique" },
+              { value: "TRY_AND_BUY", label: "Try & Buy" },
+            ]}
+          />
 
           {/* Date Filter Dropdown */}
-          <div className="relative">
-            <Calendar className="w-3.5 h-3.5 text-[#6B6667] absolute left-2.5 top-2.5 pointer-events-none" />
-            <select
-              value={dateRangeFilter}
-              onChange={(e) => setDateRangeFilter(e.target.value)}
-              className="h-9 pl-8 pr-8 rounded-[8px] border border-[#E4E0DB] bg-white text-xs text-[#111111] hover:bg-[#F7F7F5] focus:border-[#FF5A1F] outline-none appearance-none cursor-pointer"
-            >
-              <option value="ALL">All Time</option>
-              <option value="TODAY">Today</option>
-              <option value="7DAYS">Last 7 Days</option>
-              <option value="30DAYS">Last 30 Days</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={dateRangeFilter}
+            onChange={setDateRangeFilter}
+            ariaLabel="Filter orders by date range"
+            options={[
+              { value: "ALL", label: "All Time" },
+              { value: "TODAY", label: "Today" },
+              { value: "7DAYS", label: "Last 7 Days" },
+              { value: "30DAYS", label: "Last 30 Days" },
+            ]}
+          />
         </div>
 
         {/* Clear Filters */}

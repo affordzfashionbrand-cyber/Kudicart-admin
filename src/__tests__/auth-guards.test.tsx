@@ -255,4 +255,28 @@ describe("Wave 2 Auth, Refresh, Role Guards & Vendor Logout", () => {
       expect(routerMock.replace).toHaveBeenCalledWith("/login");
     });
   });
+
+  it("toggles password visibility on and off via Eye icon without premature blur validation", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<LoginPage />);
+
+    const passwordInput = screen.getByLabelText("Password") as HTMLInputElement;
+    expect(passwordInput.type).toBe("password");
+
+    const showBtn = screen.getByRole("button", { name: "Show password" });
+    expect(showBtn).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(showBtn);
+    expect(passwordInput.type).toBe("text");
+    const hideBtn = screen.getByRole("button", { name: "Hide password" });
+    expect(hideBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Password is required.")).not.toBeInTheDocument();
+
+    await user.click(hideBtn);
+    expect(passwordInput.type).toBe("password");
+    expect(screen.getByRole("button", { name: "Show password" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+  });
 });

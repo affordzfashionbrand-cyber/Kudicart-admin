@@ -17,15 +17,36 @@ export type TicketCategory =
   | "Address Correction"
   | string;
 
+export interface SupportTicketAttachment {
+  url: string;
+  path?: string;
+  name?: string;
+  mimeType?: string;
+  mediaType?: "image" | "video" | string;
+  sizeBytes?: number;
+}
+
+export interface SupportTicketDriverInfo {
+  id: string;
+  vehicleType?: string | null;
+  vehicleNumber?: string | null;
+  kycStatus?: string;
+  isOnline?: boolean;
+}
+
 export interface SupportTicketItem {
   id: string; // e.g. #TICK-4032
+  ticketSource?: "CUSTOMER" | "DRIVER";
+  requesterRole?: string;
   timeAgo: string; // e.g. 1h ago
   createdAt: string;
   customerName: string;
   customerEmail: string;
   customerPhone: string;
-  customerNumber: string; // e.g. #CUS-88219
-  customerTier: string; // e.g. Tier-1 VIP
+  customerNumber?: string; // e.g. #CUS-88219
+  customerTier: string; // e.g. Tier-1 VIP or Driver Partner
+  driverInfo?: SupportTicketDriverInfo | null;
+  attachments?: SupportTicketAttachment[];
   location: string; // e.g. Bandra West, Mumbai
   category: TicketCategory;
   orderNumber: string; // e.g. #KC-98214

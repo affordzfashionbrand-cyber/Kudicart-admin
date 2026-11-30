@@ -1,3 +1,5 @@
+export type BannerTargetApp = 'CUSTOMER' | 'DRIVER';
+
 export type BannerPlacement =
   | 'HERO_CAROUSEL'
   | 'EDITORIAL_STRIP'
@@ -16,6 +18,7 @@ export type DeepLinkActionType =
 
 export interface HomeBanner {
   id: string;
+  targetApp?: BannerTargetApp;
   placement: BannerPlacement;
   tag?: string | null;
   title1: string;
@@ -45,6 +48,7 @@ export interface HomeBanner {
 }
 
 export interface CreateBannerInput {
+  targetApp?: BannerTargetApp;
   placement?: BannerPlacement;
   tag?: string;
   title1: string;

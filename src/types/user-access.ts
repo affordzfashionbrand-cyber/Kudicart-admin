@@ -1,17 +1,19 @@
-export type AdminAccountStatus = "ACTIVE" | "INACTIVE";
+export type AdminAccountStatus = "ACTIVE" | "INACTIVE" | "SUSPENDED";
 
-export type AdminRoleType =
-  | "Super Admin"
-  | "Marketplace Operations"
-  | "Catalog Manager"
-  | "Finance Reviewer"
-  | "Support Manager";
+export type AdminRoleType = string;
 
 export interface AdminUserAccount {
   id: string;
+  userId?: string;
+  adminId?: string;
+  accountType?: "EMPLOYEE" | "VENDOR";
   name: string;
   email: string;
+  phone?: string | null;
   role: AdminRoleType;
+  roleId?: string | null;
+  storeName?: string | null;
+  vendorId?: string | null;
   status: AdminAccountStatus;
   lastActive: string;
   department: string;
@@ -21,6 +23,7 @@ export interface AdminUserAccount {
 
 export interface AdminRoleDefinition {
   id: string;
+  slug?: string;
   name: AdminRoleType | string;
   description: string;
   assignedUsersCount: number;

@@ -2,17 +2,17 @@ import React from "react";
 import Link from "next/link";
 
 interface ActionRequiredRibbonProps {
-  unassignedCount?: number;
+  currentOrdersCount?: number;
   pendingBoutiquesCount?: number;
   driverKycCount?: number;
 }
 
 export function ActionRequiredRibbon({
-  unassignedCount = 4,
-  pendingBoutiquesCount = 3,
-  driverKycCount = 2,
+  currentOrdersCount = 0,
+  pendingBoutiquesCount = 0,
+  driverKycCount = 0,
 }: ActionRequiredRibbonProps) {
-  const totalItems = unassignedCount + pendingBoutiquesCount + driverKycCount;
+  const totalItems = currentOrdersCount + pendingBoutiquesCount + driverKycCount;
 
   if (totalItems === 0) return null;
 
@@ -25,28 +25,28 @@ export function ActionRequiredRibbon({
             Needs Attention
           </h2>
           <span className="text-[11px] font-medium text-[#C9822E] bg-[#FFFBEB] border border-[#FDE68A] px-1.5 py-0.5 rounded">
-            {totalItems} pending
+            {totalItems} active
           </span>
         </div>
       </div>
 
       {/* Divided Actionable Items Row */}
       <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#E4E0DB] pt-3">
-        {/* Item 1: Unassigned Orders */}
+        {/* Item 1: Current Active Orders */}
         <div className="flex flex-col justify-between py-2 md:py-0 md:px-4 first:md:pl-0">
           <div>
             <div className="text-2xl font-semibold text-[#111111] leading-tight">
-              {unassignedCount}
+              {currentOrdersCount}
             </div>
             <p className="text-xs text-[#6B6667] mt-1">
-              Orders awaiting manual partner assignment
+              Current orders in progress
             </p>
           </div>
           <Link
-            href="/admin/orders?status=READY_FOR_PICKUP"
+            href="/admin/orders?status=ACTIVE"
             className="text-xs font-medium text-[#FF5A1F] hover:text-[#D94B17] mt-2.5 inline-flex items-center gap-1 transition-colors"
           >
-            <span>Assign partners</span>
+            <span>View current orders</span>
             <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
           </Link>
         </div>

@@ -15,6 +15,9 @@ import {
 import { api } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { CustomSelect } from "@/components/ui/CustomSelect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import type {
   AdminCoupon,
   CouponDiscountType,
@@ -77,6 +80,7 @@ export default function AdminCouponsPage() {
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
   const [statusTab, setStatusTab] = useState<CouponTab>("ALL");
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -97,7 +101,10 @@ export default function AdminCouponsPage() {
     setLoading(true);
     setApiError(null);
     try {
-      const res = await api.coupons.list();
+      const res = await api.coupons.list({
+        ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+        ...(statusTab !== "ALL" ? { status: statusTab } : {}),
+      });
       const rows = Array.isArray(res?.data) ? res.data : [];
       setCoupons(rows);
       if (showRefreshToast) {
@@ -111,7 +118,7 @@ export default function AdminCouponsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [debouncedSearch, statusTab]);
 
   useEffect(() => {
     void loadCoupons(false);
@@ -343,7 +350,7 @@ export default function AdminCouponsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-[1440px] mx-auto">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1440px] w-full mx-auto">
       {toast && (
         <div
           role="status"
@@ -437,16 +444,12 @@ export default function AdminCouponsPage() {
 
       {/* Search */}
       <section className="bg-white p-3 rounded-[10px] border border-[#E4E0DB] flex items-center justify-between gap-3 shadow-2xs">
-        <div className="relative w-full max-w-md">
-          <Search className="w-4 h-4 text-[#6B6667] absolute left-3 top-2.5 pointer-events-none" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search by coupon code..."
-            className="w-full h-9 pl-9 pr-3 rounded-[8px] border border-[#E4E0DB] bg-white text-[#111111] text-xs focus:border-[#FF5A1F] outline-none placeholder:text-[#6B6667]"
-          />
-        </div>
+        <SearchInput
+          value={searchTerm}
+          onChange={setSearchTerm}
+          placeholder="Search coupons by promo code (e.g. SAVE20)..."
+          className="w-full max-w-md"
+        />
         <span className="text-xs text-[#6B6667] font-mono shrink-0">
           {filteredCoupons.length} coupon{filteredCoupons.length === 1 ? "" : "s"}
         </span>
@@ -633,20 +636,21 @@ export default function AdminCouponsPage() {
                 <label htmlFor="coupon-type" className="block font-medium text-[#111111] mb-1">
                   Discount Type
                 </label>
-                <select
-                  id="coupon-type"
+                <CustomSelect<CouponDiscountType>
+                  fullWidth
                   value={formState.discountType}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setFormState((prev) => ({
                       ...prev,
-                      discountType: e.target.value as CouponDiscountType,
+                      discountType: val,
                     }))
                   }
-                  className="w-full h-9 px-3 rounded-[8px] border border-[#E4E0DB] bg-[#F7F7F5] focus:bg-white focus:border-[#FF5A1F] outline-none"
-                >
-                  <option value="PERCENTAGE">Percentage (%)</option>
-                  <option value="FLAT">Flat (INR)</option>
-                </select>
+                  ariaLabel="Discount Type"
+                  options={[
+                    { value: "PERCENTAGE", label: "Percentage (%)" },
+                    { value: "FLAT", label: "Flat (INR)" },
+                  ]}
+                />
               </div>
 
               <div>

@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { CustomSelect } from "@/components/ui/CustomSelect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
   CatalogProduct,
   FulfillmentType,
@@ -53,6 +56,7 @@ export default function AdminProductsPage() {
 
   // Filters & Search
   const [searchTerm, setSearchTerm] = useState("");
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
   const [statusTab, setStatusTab] = useState<
     "ALL" | "ACTIVE" | "LOW_STOCK" | "OUT_OF_STOCK" | "DRAFT"
   >("ALL");
@@ -64,38 +68,48 @@ export default function AdminProductsPage() {
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const loadData = (showRefreshState = false) => {
-    if (showRefreshState) {
-      setIsRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-    setApiError(null);
+  const loadData = useCallback(
+    (showRefreshState = false) => {
+      if (showRefreshState) {
+        setIsRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setApiError(null);
 
-    api.products
-      .list({ limit: 100 })
-      .then((res) => {
-        setProducts(Array.isArray(res?.data) ? res.data : []);
-        if (showRefreshState) {
-          setToastMessage("Catalog view refreshed.");
-          setTimeout(() => setToastMessage(null), 3000);
-        }
-      })
-      .catch((err: unknown) => {
-        const message =
-          err instanceof Error ? err.message : "Unable to load catalog products from backend.";
-        setApiError(message);
-        setProducts([]);
-      })
-      .finally(() => {
-        setLoading(false);
-        setIsRefreshing(false);
-      });
-  };
+      api.products
+        .list({
+          limit: 100,
+          ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+          ...(statusTab !== "ALL" ? { status: statusTab } : {}),
+          ...(categoryFilter !== "ALL" ? { category: categoryFilter } : {}),
+          ...(vendorFilter !== "ALL" ? { vendor: vendorFilter } : {}),
+          ...(fulfillmentFilter !== "ALL" ? { fulfillmentType: fulfillmentFilter } : {}),
+        })
+        .then((res) => {
+          setProducts(Array.isArray(res?.data) ? res.data : []);
+          if (showRefreshState) {
+            setToastMessage("Catalog view refreshed.");
+            setTimeout(() => setToastMessage(null), 3000);
+          }
+        })
+        .catch((err: unknown) => {
+          const message =
+            err instanceof Error ? err.message : "Unable to load catalog products from backend.";
+          setApiError(message);
+          setProducts([]);
+        })
+        .finally(() => {
+          setLoading(false);
+          setIsRefreshing(false);
+        });
+    },
+    [debouncedSearch, statusTab, categoryFilter, vendorFilter, fulfillmentFilter]
+  );
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
   const handleUpdateStock = async (id: string, currentStock: number) => {
     const newStock = prompt("Enter new stock quantity:", String(currentStock));
@@ -380,72 +394,46 @@ export default function AdminProductsPage() {
       <div className="bg-white p-3 rounded-[10px] border border-[#E4E0DB] flex flex-wrap items-center justify-between gap-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
           {/* Search input */}
-          <div className="relative w-full sm:w-72">
-            <span className="material-symbols-outlined text-[18px] text-[#6B6667] absolute left-3 top-2.5 pointer-events-none">
-              search
-            </span>
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search title, brand, SKU..."
-              className="w-full h-9 pl-9 pr-3 text-xs bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] placeholder:text-[#6B6667]/60 focus:bg-white focus:outline-none focus:border-[#FF5A1F] focus:ring-1 focus:ring-[#FF5A1F] transition-all font-normal"
-            />
-          </div>
+          <SearchInput
+            value={searchTerm}
+            onChange={setSearchTerm}
+            placeholder="Search products by title, brand, SKU, or vendor..."
+            className="w-full sm:w-80"
+          />
 
           {/* Category Selector */}
-          <div className="relative">
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 text-xs font-medium bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:outline-none focus:border-[#FF5A1F] cursor-pointer appearance-none hover:bg-white"
-            >
-              <option value="ALL">All Categories</option>
-              {availableCategories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-            <span className="material-symbols-outlined absolute right-2.5 top-2.5 text-[#6B6667] pointer-events-none text-[16px]">
-              expand_more
-            </span>
-          </div>
+          <CustomSelect
+            value={categoryFilter}
+            onChange={setCategoryFilter}
+            ariaLabel="Filter products by category"
+            options={[
+              { value: "ALL", label: "All Categories" },
+              ...availableCategories.map((cat) => ({ value: cat, label: cat })),
+            ]}
+          />
 
           {/* Vendor Selector */}
-          <div className="relative">
-            <select
-              value={vendorFilter}
-              onChange={(e) => setVendorFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 text-xs font-medium bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:outline-none focus:border-[#FF5A1F] cursor-pointer appearance-none hover:bg-white"
-            >
-              <option value="ALL">All Vendors</option>
-              {availableVendors.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-            <span className="material-symbols-outlined absolute right-2.5 top-2.5 text-[#6B6667] pointer-events-none text-[16px]">
-              expand_more
-            </span>
-          </div>
+          <CustomSelect
+            value={vendorFilter}
+            onChange={setVendorFilter}
+            ariaLabel="Filter products by vendor"
+            options={[
+              { value: "ALL", label: "All Vendors" },
+              ...availableVendors.map((v) => ({ value: v, label: v })),
+            ]}
+          />
 
           {/* Fulfillment Type */}
-          <div className="relative">
-            <select
-              value={fulfillmentFilter}
-              onChange={(e) => setFulfillmentFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 text-xs font-medium bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:outline-none focus:border-[#FF5A1F] cursor-pointer appearance-none hover:bg-white"
-            >
-              <option value="ALL">All Fulfillment</option>
-              <option value="DARK_STORE">Dark Store</option>
-              <option value="VENDOR">Vendor Fulfilled</option>
-            </select>
-            <span className="material-symbols-outlined absolute right-2.5 top-2.5 text-[#6B6667] pointer-events-none text-[16px]">
-              expand_more
-            </span>
-          </div>
+          <CustomSelect
+            value={fulfillmentFilter}
+            onChange={setFulfillmentFilter}
+            ariaLabel="Filter products by fulfillment type"
+            options={[
+              { value: "ALL", label: "All Fulfillment" },
+              { value: "DARK_STORE", label: "Dark Store" },
+              { value: "VENDOR", label: "Vendor Fulfilled" },
+            ]}
+          />
 
           {(searchTerm ||
             statusTab !== "ALL" ||

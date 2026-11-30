@@ -10,6 +10,7 @@ vi.mock("@/lib/sentry", () => ({
 
 import { api } from "@/lib/api";
 import MarketingBannersPage from "@/app/admin/marketing/banners/page";
+import DriverBannersPage from "@/app/admin/marketing/driver-banners/page";
 import MarketingOffersPage from "@/app/admin/marketing/offers/page";
 import LayoutBuilderPage from "@/app/admin/marketing/layout-builder/page";
 
@@ -58,6 +59,83 @@ describe("Admin Marketing & CMS Studio", () => {
     await user.click(activeBtn);
 
     expect(updateSpy).toHaveBeenCalledWith("banner-1", { isActive: false });
+  });
+
+  it("Driver Banners Studio: fetches DRIVER banners, opens creation modal, and submits targetApp=DRIVER", async () => {
+    const user = userEvent.setup();
+
+    const getBannersSpy = vi
+      .spyOn(api.marketing, "getBanners")
+      .mockResolvedValueOnce([
+        {
+          id: "drv-banner-1",
+          targetApp: "DRIVER",
+          placement: "HERO_CAROUSEL",
+          tag: "WEEKEND SURGE",
+          title1: "Earn ₹500 Bonus",
+          title2: "on 15 trips",
+          imageUrl: "https://res.cloudinary.com/test/driver-banner.jpg",
+          targetGender: "All",
+          actionType: "SEARCH_QUERY",
+          actionValue: "Earnings",
+          displayOrder: 1,
+          isActive: true,
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "drv-banner-1",
+          targetApp: "DRIVER",
+          placement: "HERO_CAROUSEL",
+          tag: "WEEKEND SURGE",
+          title1: "Earn ₹500 Bonus",
+          title2: "on 15 trips",
+          imageUrl: "https://res.cloudinary.com/test/driver-banner.jpg",
+          targetGender: "All",
+          actionType: "SEARCH_QUERY",
+          actionValue: "Earnings",
+          displayOrder: 1,
+          isActive: true,
+        },
+      ]);
+
+    const createBannerSpy = vi
+      .spyOn(api.marketing, "createBanner")
+      .mockResolvedValueOnce({
+        id: "drv-banner-2",
+        targetApp: "DRIVER",
+        placement: "HERO_CAROUSEL",
+        title1: "Rain Surge Active",
+        imageUrl: "https://res.cloudinary.com/test/rain-surge.jpg",
+        targetGender: "All",
+        actionType: "NONE",
+        displayOrder: 2,
+        isActive: true,
+      });
+
+    render(<DriverBannersPage />);
+
+    expect(await screen.findByText("Driver Banners Studio")).toBeInTheDocument();
+    expect(getBannersSpy).toHaveBeenCalledWith({ targetApp: "DRIVER" });
+    expect(await screen.findByText("WEEKEND SURGE")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /New Driver Banner/i }));
+    await user.type(screen.getByPlaceholderText("e.g. Fashion,"), "Rain Surge Active");
+    await user.type(
+      screen.getByPlaceholderText("https://res.cloudinary.com/.../banner.jpg"),
+      "https://res.cloudinary.com/test/rain-surge.jpg"
+    );
+    await user.click(screen.getByRole("button", { name: /Create & Publish/i }));
+
+    await waitFor(() => {
+      expect(createBannerSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          targetApp: "DRIVER",
+          title1: "Rain Surge Active",
+          imageUrl: "https://res.cloudinary.com/test/rain-surge.jpg",
+        })
+      );
+    });
   });
 
   it("Bank Offers Manager: renders partner offers with codes and discount details", async () => {

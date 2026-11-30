@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import {
   Download,
@@ -9,8 +9,6 @@ import {
   Radio,
   FileCheck,
   CheckCircle2,
-  Search,
-  ChevronDown,
   FilterX,
   Phone,
   Bike,
@@ -25,6 +23,9 @@ import { DeliveryPartner } from "@/types/drivers";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { CustomSelect } from "@/components/ui/CustomSelect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { api } from "@/lib/api";
 
 export default function AdminDeliveryPartnersPage() {
@@ -34,6 +35,7 @@ export default function AdminDeliveryPartnersPage() {
 
   // Filters & Search
   const [searchTerm, setSearchTerm] = useState<string>("");
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
   const [kycFilter, setKycFilter] = useState<string>("ALL");
   const [availabilityFilter, setAvailabilityFilter] = useState<string>("ALL");
   const [workPreferenceFilter, setWorkPreferenceFilter] = useState<string>("ALL");
@@ -42,6 +44,12 @@ export default function AdminDeliveryPartnersPage() {
   // Pagination
   const [currentPage, setCurrentPage] = useState<number>(1);
   const pageSize = 10;
+
+  // Suspend / Reactivate modal state
+  const [statusTarget, setStatusTarget] = useState<DeliveryPartner | null>(null);
+  const [suspendReason, setSuspendReason] = useState("");
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Actions Dropdown Menu state
   const [openMenu, setOpenMenu] = useState<{
@@ -95,10 +103,15 @@ export default function AdminDeliveryPartnersPage() {
     };
   }, [openMenu]);
 
-  const loadData = () => {
+  const loadData = useCallback(() => {
     setLoading(true);
     setApiError(null);
-    api.deliveryPartners.list({ limit: 100 })
+    api.deliveryPartners.list({
+      limit: 100,
+      ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+      ...(kycFilter !== "ALL" ? { status: kycFilter } : {}),
+      ...(vehicleFilter !== "ALL" ? { vehicleType: vehicleFilter } : {}),
+    })
       .then((res) => {
         setPartners(Array.isArray(res?.data) ? res.data : []);
       })
@@ -111,11 +124,11 @@ export default function AdminDeliveryPartnersPage() {
       .finally(() => {
         setLoading(false);
       });
-  };
+  }, [debouncedSearch, kycFilter, vehicleFilter]);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
   // Filtered partner list
   const filteredPartners = useMemo(() => {
@@ -180,6 +193,41 @@ export default function AdminDeliveryPartnersPage() {
     setWorkPreferenceFilter("ALL");
     setVehicleFilter("ALL");
     setCurrentPage(1);
+  };
+
+  const handleConfirmAccountStatus = async () => {
+    if (!statusTarget) return;
+    setUpdatingStatus(true);
+    const isCurrentlySuspended = statusTarget.accountStatus === "SUSPENDED";
+    const nextStatus: "ACTIVE" | "SUSPENDED" = isCurrentlySuspended ? "ACTIVE" : "SUSPENDED";
+    try {
+      await api.deliveryPartners.updateAccountStatus(statusTarget.id, {
+        status: nextStatus,
+        reason: nextStatus === "SUSPENDED" ? suspendReason.trim() || "Suspended by Admin" : "Reactivated by Admin",
+      });
+      setPartners((prev) =>
+        prev.map((p) =>
+          p.id === statusTarget.id
+            ? {
+                ...p,
+                accountStatus: nextStatus,
+                isOnline: nextStatus === "SUSPENDED" ? false : p.isOnline,
+              }
+            : p
+        )
+      );
+      setToastMsg(
+        `Delivery partner ${statusTarget.fullName} ${nextStatus === "SUSPENDED" ? "suspended" : "reactivated"}.`
+      );
+      setTimeout(() => setToastMsg(null), 4000);
+      setStatusTarget(null);
+      setSuspendReason("");
+    } catch (err: any) {
+      setToastMsg(err?.message || "Failed to update delivery partner status.");
+      setTimeout(() => setToastMsg(null), 4000);
+    } finally {
+      setUpdatingStatus(false);
+    }
   };
 
   const getInitials = (name: string) => {
@@ -329,91 +377,79 @@ export default function AdminDeliveryPartnersPage() {
       {/* ================= SEARCH & FILTER TOOLBAR ================= */}
       <section className="bg-white border border-[#E4E0DB] rounded-[10px] p-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
         {/* Search Input */}
-        <div className="relative flex-1 min-w-[260px] max-w-sm">
-          <Search className="w-4 h-4 text-[#6B6667] absolute left-3 top-2.5 pointer-events-none" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => {
-              setSearchTerm(e.target.value);
-              setCurrentPage(1);
-            }}
-            placeholder="Search by partner name, ID, phone, or reg plate..."
-            className="w-full h-9 pl-9 pr-3 text-xs bg-white border border-[#E4E0DB] rounded-[8px] focus:outline-none focus:border-[#FF5A1F] focus:ring-1 focus:ring-[#FF5A1F] placeholder:text-[#6B6667]"
-          />
-        </div>
+        <SearchInput
+          value={searchTerm}
+          onChange={(val) => {
+            setSearchTerm(val);
+            setCurrentPage(1);
+          }}
+          placeholder="Search partner by name, code, phone, or reg plate..."
+          className="flex-1 min-w-[260px] max-w-sm"
+        />
 
         {/* Filter Dropdowns */}
         <div className="flex items-center gap-2.5 flex-wrap">
           {/* KYC Status */}
-          <div className="relative">
-            <select
-              value={kycFilter}
-              onChange={(e) => {
-                setKycFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="h-9 pl-3 pr-8 text-xs font-medium text-[#111111] bg-white border border-[#E4E0DB] rounded-[8px] appearance-none focus:outline-none focus:border-[#FF5A1F] cursor-pointer hover:bg-[#F7F7F5] transition-colors"
-            >
-              <option value="ALL">All KYC Statuses</option>
-              <option value="PENDING">Pending Review ({pendingCount})</option>
-              <option value="APPROVED">Approved ({approvedCount})</option>
-              <option value="REJECTED">Rejected ({rejectedCount})</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={kycFilter}
+            onChange={(val) => {
+              setKycFilter(val);
+              setCurrentPage(1);
+            }}
+            ariaLabel="Filter delivery partners by KYC status"
+            options={[
+              { value: "ALL", label: "All KYC Statuses" },
+              { value: "PENDING", label: `Pending Review (${pendingCount})` },
+              { value: "APPROVED", label: `Approved (${approvedCount})` },
+              { value: "REJECTED", label: `Rejected (${rejectedCount})` },
+            ]}
+          />
 
           {/* Availability Status */}
-          <div className="relative">
-            <select
-              value={availabilityFilter}
-              onChange={(e) => {
-                setAvailabilityFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="h-9 pl-3 pr-8 text-xs font-medium text-[#111111] bg-white border border-[#E4E0DB] rounded-[8px] appearance-none focus:outline-none focus:border-[#FF5A1F] cursor-pointer hover:bg-[#F7F7F5] transition-colors"
-            >
-              <option value="ALL">All Availability</option>
-              <option value="ONLINE">Online ({onlineCount})</option>
-              <option value="OFFLINE">Offline ({totalCount - onlineCount})</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={availabilityFilter}
+            onChange={(val) => {
+              setAvailabilityFilter(val);
+              setCurrentPage(1);
+            }}
+            ariaLabel="Filter delivery partners by availability"
+            options={[
+              { value: "ALL", label: "All Availability" },
+              { value: "ONLINE", label: `Online (${onlineCount})` },
+              { value: "OFFLINE", label: `Offline (${totalCount - onlineCount})` },
+            ]}
+          />
 
           {/* Work Preference */}
-          <div className="relative">
-            <select
-              value={workPreferenceFilter}
-              onChange={(e) => {
-                setWorkPreferenceFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="h-9 pl-3 pr-8 text-xs font-medium text-[#111111] bg-white border border-[#E4E0DB] rounded-[8px] appearance-none focus:outline-none focus:border-[#FF5A1F] cursor-pointer hover:bg-[#F7F7F5] transition-colors"
-            >
-              <option value="ALL">All Work Preferences</option>
-              <option value="FULL_TIME">Full-time</option>
-              <option value="PART_TIME">Part-time</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={workPreferenceFilter}
+            onChange={(val) => {
+              setWorkPreferenceFilter(val);
+              setCurrentPage(1);
+            }}
+            ariaLabel="Filter delivery partners by work preference"
+            options={[
+              { value: "ALL", label: "All Work Preferences" },
+              { value: "FULL_TIME", label: "Full-time" },
+              { value: "PART_TIME", label: "Part-time" },
+            ]}
+          />
 
           {/* Vehicle Type */}
-          <div className="relative">
-            <select
-              value={vehicleFilter}
-              onChange={(e) => {
-                setVehicleFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="h-9 pl-3 pr-8 text-xs font-medium text-[#111111] bg-white border border-[#E4E0DB] rounded-[8px] appearance-none focus:outline-none focus:border-[#FF5A1F] cursor-pointer hover:bg-[#F7F7F5] transition-colors"
-            >
-              <option value="ALL">All Vehicles</option>
-              <option value="BIKE">Bike</option>
-              <option value="SCOOTY">Scooty</option>
-              <option value="EV">EV / Electric</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={vehicleFilter}
+            onChange={(val) => {
+              setVehicleFilter(val);
+              setCurrentPage(1);
+            }}
+            ariaLabel="Filter delivery partners by vehicle type"
+            options={[
+              { value: "ALL", label: "All Vehicles" },
+              { value: "BIKE", label: "Bike" },
+              { value: "SCOOTY", label: "Scooty" },
+              { value: "EV", label: "EV / Electric" },
+            ]}
+          />
 
           {/* Clear Filters */}
           {(searchTerm || kycFilter !== "ALL" || availabilityFilter !== "ALL" || workPreferenceFilter !== "ALL" || vehicleFilter !== "ALL") && (
@@ -580,10 +616,18 @@ export default function AdminDeliveryPartnersPage() {
 
                       {/* Online Status */}
                       <td className="py-2 px-3">
-                        <StatusBadge
-                          status={partner.isOnline ? "ONLINE" : "OFFLINE"}
-                          variant="driver"
-                        />
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {partner.accountStatus === "SUSPENDED" ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-[4px] text-[11px] font-medium bg-[#FEF2F2] text-[#DA1E28] border border-[#FECACA]">
+                              Suspended
+                            </span>
+                          ) : (
+                            <StatusBadge
+                              status={partner.isOnline ? "ONLINE" : "OFFLINE"}
+                              variant="driver"
+                            />
+                          )}
+                        </div>
                       </td>
 
                       {/* Completed Deliveries */}
@@ -692,6 +736,93 @@ export default function AdminDeliveryPartnersPage() {
             <ShieldCheck className="w-4 h-4 text-[#6B6667] group-hover:text-[#FF5A1F] transition-colors" />
             <span>KYC Details</span>
           </Link>
+          {(() => {
+            const target = partners.find((p) => p.id === openMenu.partnerId);
+            if (!target) return null;
+            const isSuspended = target.accountStatus === "SUSPENDED";
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setStatusTarget(target);
+                  setSuspendReason("");
+                }}
+                className={`w-full text-left group flex items-center gap-2.5 px-3 py-2 transition-colors font-medium border-t border-[#E4E0DB] ${
+                  isSuspended
+                    ? "text-[#20885A] hover:bg-[#ECFDF5]"
+                    : "text-[#DA1E28] hover:bg-[#FEF2F2]"
+                }`}
+                role="menuitem"
+              >
+                <ShieldAlert className="w-4 h-4 shrink-0" />
+                <span>{isSuspended ? "Reactivate Partner" : "Suspend Partner"}</span>
+              </button>
+            );
+          })()}
+        </div>
+      )}
+
+      {toastMsg && (
+        <div className="fixed bottom-6 right-6 z-50 bg-[#111111] text-white px-4 py-3 rounded-[8px] shadow-lg flex items-center gap-3 border border-[#333333] text-xs">
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {statusTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-[12px] max-w-md w-full p-5 space-y-4 border border-[#E4E0DB] shadow-xl">
+            <h3 className="text-sm font-semibold text-[#111111]">
+              {statusTarget.accountStatus === "SUSPENDED"
+                ? "Reactivate Delivery Partner"
+                : "Suspend Delivery Partner"}
+            </h3>
+            <p className="text-xs text-[#6B6667]">
+              {statusTarget.accountStatus === "SUSPENDED"
+                ? `Reactivating ${statusTarget.fullName} will allow them to go online and receive delivery assignments again.`
+                : `Suspending ${statusTarget.fullName} will immediately set them offline and block all dispatch assignments and app access.`}
+            </p>
+            {statusTarget.accountStatus !== "SUSPENDED" && (
+              <div>
+                <label className="block text-[11px] font-medium text-[#111111] mb-1">
+                  Suspension Reason (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={suspendReason}
+                  onChange={(e) => setSuspendReason(e.target.value)}
+                  placeholder="e.g. Document discrepancy or repeated delivery complaints"
+                  className="w-full h-9 px-3 rounded-[8px] border border-[#E4E0DB] bg-[#F7F7F5] text-xs text-[#111111] focus:bg-white focus:border-[#FF5A1F] outline-none"
+                />
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setStatusTarget(null)}
+                disabled={updatingStatus}
+                className="h-9 px-3.5 rounded-[8px] border border-[#E4E0DB] text-xs font-medium text-[#6B6667] hover:bg-[#F7F7F5]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmAccountStatus}
+                disabled={updatingStatus}
+                className={`h-9 px-4 rounded-[8px] text-xs font-medium text-white transition-colors disabled:opacity-50 ${
+                  statusTarget.accountStatus === "SUSPENDED"
+                    ? "bg-[#20885A] hover:bg-[#166534]"
+                    : "bg-[#DA1E28] hover:bg-[#B0161E]"
+                }`}
+              >
+                {updatingStatus
+                  ? "Updating..."
+                  : statusTarget.accountStatus === "SUSPENDED"
+                    ? "Confirm Reactivate"
+                    : "Confirm Suspend"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

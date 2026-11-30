@@ -36,10 +36,9 @@ export default function AdminDashboardPage() {
   const res = summaryQuery.data;
 
   const operationalQueues = {
-    unassignedOrders:
-      res?.actionRequired?.unassignedCount ??
-      res?.operationalQueues?.readyForPickup ??
-      res?.operationalQueues?.unassignedOrders ??
+    currentOrders:
+      res?.actionRequired?.currentOrdersCount ??
+      res?.operationalQueues?.currentOrders ??
       0,
     pendingBoutiques:
       res?.actionRequired?.pendingBoutiquesCount ??
@@ -100,7 +99,7 @@ export default function AdminDashboardPage() {
 
       <div className="space-y-4 sm:space-y-5">
         <ActionRequiredRibbon
-          unassignedCount={operationalQueues.unassignedOrders}
+          currentOrdersCount={operationalQueues.currentOrders}
           pendingBoutiquesCount={operationalQueues.pendingBoutiques}
           driverKycCount={operationalQueues.driverKyc}
         />

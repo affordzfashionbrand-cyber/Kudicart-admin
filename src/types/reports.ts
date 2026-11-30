@@ -1,10 +1,10 @@
-export type ReportCategory = "ORDERS" | "VENDORS" | "DRIVERS" | "CATALOG";
+export type ReportCategory = "ORDERS" | "VENDORS" | "DRIVERS" | "REVIEWS" | "CATALOG";
 
 export type ReportingPeriod =
   | "TODAY"
-  | "YESTERDAY"
-  | "LAST_7_DAYS"
-  | "MONTH_TO_DATE"
+  | "WEEK"
+  | "MONTH"
+  | "ALL"
   | "CUSTOM";
 
 export interface ReportConfig {
@@ -12,7 +12,6 @@ export interface ReportConfig {
   title: string;
   domain: string;
   description: string;
-  schemaTag: string;
   icon: string;
 }
 
@@ -22,6 +21,7 @@ export interface OrdersReportRow {
   customerName: string;
   vendorName: string;
   itemsCount: number;
+  paymentMethod?: string;
   grossGmv: number;
   commission: number;
   deliveryPartner: string;
@@ -32,6 +32,7 @@ export interface VendorReportRow {
   vendorId: string;
   boutiqueName: string;
   operatingHub: string;
+  totalOrders?: number;
   deliveredOrders: number;
   grossSales: number;
   commissionRate: number;
@@ -43,12 +44,24 @@ export interface VendorReportRow {
 export interface DriverReportRow {
   partnerId: string;
   name: string;
+  phone?: string;
   vehicleType: string;
-  activeHours: number;
+  kycStatus?: string;
   completedRuns: number;
-  avgDeliveryMinutes: number;
   payoutTotal: number;
   status: string;
+}
+
+export interface ReviewReportRow {
+  reviewId: string;
+  dateTime: string;
+  productTitle: string;
+  sku: string;
+  customerName: string;
+  rating: number;
+  comment: string;
+  status: string;
+  flagReason?: string;
 }
 
 export interface CatalogReportRow {
@@ -58,6 +71,7 @@ export interface CatalogReportRow {
   vendor: string;
   nodeHub: string;
   stockQty: number;
+  unitsSold?: number;
   lowStockAlert: boolean;
   mrp: number;
   sellingPrice: number;

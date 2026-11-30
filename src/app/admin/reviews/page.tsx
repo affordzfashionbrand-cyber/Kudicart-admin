@@ -1,12 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
   Star,
   Download,
   RefreshCw,
-  Search,
-  ChevronDown,
   FilterX,
   Trash2,
   Eye,
@@ -18,6 +16,9 @@ import {
 import { AdminReviewItem } from "@/types/reviews";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { CustomSelect } from "@/components/ui/CustomSelect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { api } from "@/lib/api";
 
 export default function AdminReviewsPage() {
@@ -26,6 +27,7 @@ export default function AdminReviewsPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [apiError, setApiError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>("");
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
   const [ratingFilter, setRatingFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [boutiqueFilter, setBoutiqueFilter] = useState<string>("ALL");
@@ -40,37 +42,45 @@ export default function AdminReviewsPage() {
     setTimeout(() => setToastMessage(null), 4000);
   };
 
-  const loadReviews = async (showRefreshToast = false) => {
-    setLoading(true);
-    setApiError(null);
-    try {
-      const res = await api.reviews.list({ limit: 100 });
-      const items = Array.isArray(res?.data) ? res.data : [];
-      setReviews(items);
-      setSelectedReview((prev) => {
-        if (prev && items.some((r) => r.id === prev.id)) {
-          return items.find((r) => r.id === prev.id) || null;
+  const loadReviews = useCallback(
+    async (showRefreshToast = false) => {
+      setLoading(true);
+      setApiError(null);
+      try {
+        const res = await api.reviews.list({
+          limit: 100,
+          ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+          ...(ratingFilter !== "ALL" ? { rating: ratingFilter } : {}),
+          ...(statusFilter !== "ALL" ? { status: statusFilter } : {}),
+          ...(boutiqueFilter !== "ALL" ? { vendor: boutiqueFilter } : {}),
+        });
+        const items = Array.isArray(res?.data) ? res.data : [];
+        setReviews(items);
+        setSelectedReview((prev) => {
+          if (prev && items.some((r) => r.id === prev.id)) {
+            return items.find((r) => r.id === prev.id) || null;
+          }
+          return items[0] || null;
+        });
+        if (showRefreshToast) {
+          showToast("Reviews refreshed from backend.");
         }
-        return items[0] || null;
-      });
-      if (showRefreshToast) {
-        showToast("Reviews refreshed from backend.");
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error ? err.message : "Unable to load customer reviews from the backend.";
+        setReviews([]);
+        setSelectedReview(null);
+        setApiError(message);
+      } finally {
+        setLoading(false);
       }
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Unable to load customer reviews from the backend.";
-      setReviews([]);
-      setSelectedReview(null);
-      setApiError(message);
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [debouncedSearch, ratingFilter, statusFilter, boutiqueFilter]
+  );
 
   useEffect(() => {
-    loadReviews(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void loadReviews(false);
+  }, [loadReviews]);
 
   const boutiqueOptions = useMemo(() => {
     return Array.from(new Set(reviews.map((r) => r.vendorName).filter(Boolean))).sort();
@@ -185,7 +195,7 @@ export default function AdminReviewsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-[1440px] mx-auto select-none">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1440px] w-full mx-auto select-none">
       {/* Toast Notification */}
       {toastMessage && (
         <div
@@ -218,19 +228,17 @@ export default function AdminReviewsPage() {
 
         <div className="flex items-center gap-2.5 shrink-0">
           {/* Timeframe selector */}
-          <div className="relative">
-            <select
-              value={timeframe}
-              onChange={(e) => setTimeframe(e.target.value)}
-              className="h-9 pl-3 pr-8 bg-white border border-[#E4E0DB] rounded-[8px] text-xs font-medium text-[#111111] appearance-none focus:border-[#FF5A1F] outline-none cursor-pointer hover:bg-[#F7F7F5] transition-colors"
-            >
-              <option value="LAST_30_DAYS">Last 30 Days</option>
-              <option value="LAST_7_DAYS">Last 7 Days</option>
-              <option value="THIS_QUARTER">This Quarter</option>
-              <option value="ALL_TIME">All Time</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={timeframe}
+            onChange={setTimeframe}
+            ariaLabel="Filter reviews by timeframe"
+            options={[
+              { value: "LAST_30_DAYS", label: "Last 30 Days" },
+              { value: "LAST_7_DAYS", label: "Last 7 Days" },
+              { value: "THIS_QUARTER", label: "This Quarter" },
+              { value: "ALL_TIME", label: "All Time" },
+            ]}
+          />
 
           {/* Refresh Button */}
           <button
@@ -365,65 +373,51 @@ export default function AdminReviewsPage() {
       <section className="bg-white border border-[#E4E0DB] rounded-[10px] p-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
         <div className="flex items-center gap-2.5 flex-1 flex-wrap">
           {/* Search Input */}
-          <div className="relative flex-1 min-w-[240px] max-w-md">
-            <Search className="w-4 h-4 text-[#6B6667] absolute left-3 top-2.5 pointer-events-none" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search by product, SKU, customer, or content..."
-              className="w-full h-9 pl-9 pr-3 text-xs bg-white border border-[#E4E0DB] rounded-[8px] focus:border-[#FF5A1F] focus:ring-1 focus:ring-[#FF5A1F] outline-none placeholder:text-[#6B6667]"
-            />
-          </div>
+          <SearchInput
+            value={searchTerm}
+            onChange={setSearchTerm}
+            placeholder="Search reviews by product, SKU, customer, or content..."
+            className="flex-1 min-w-[240px] max-w-md"
+          />
 
           {/* Rating Filter */}
-          <div className="relative">
-            <select
-              value={ratingFilter}
-              onChange={(e) => setRatingFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 bg-white border border-[#E4E0DB] rounded-[8px] text-xs font-medium text-[#111111] appearance-none focus:border-[#FF5A1F] outline-none cursor-pointer hover:bg-[#F7F7F5] transition-colors"
-            >
-              <option value="ALL">All Ratings</option>
-              <option value="5">5 Stars</option>
-              <option value="4">4 Stars</option>
-              <option value="3">3 Stars</option>
-              <option value="2">2 Stars</option>
-              <option value="1">1 Star</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={ratingFilter}
+            onChange={setRatingFilter}
+            ariaLabel="Filter reviews by rating"
+            options={[
+              { value: "ALL", label: "All Ratings" },
+              { value: "5", label: "5 Stars" },
+              { value: "4", label: "4 Stars" },
+              { value: "3", label: "3 Stars" },
+              { value: "2", label: "2 Stars" },
+              { value: "1", label: "1 Star" },
+            ]}
+          />
 
           {/* Moderation Status */}
-          <div className="relative">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 bg-white border border-[#E4E0DB] rounded-[8px] text-xs font-medium text-[#111111] appearance-none focus:border-[#FF5A1F] outline-none cursor-pointer hover:bg-[#F7F7F5] transition-colors"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="PUBLISHED">Published</option>
-              <option value="FLAGGED">Flagged for Review</option>
-              <option value="REMOVED">Removed</option>
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={statusFilter}
+            onChange={setStatusFilter}
+            ariaLabel="Filter reviews by status"
+            options={[
+              { value: "ALL", label: "All Statuses" },
+              { value: "PUBLISHED", label: "Published" },
+              { value: "FLAGGED", label: "Flagged for Review" },
+              { value: "REMOVED", label: "Removed" },
+            ]}
+          />
 
           {/* Boutique Filter */}
-          <div className="relative">
-            <select
-              value={boutiqueFilter}
-              onChange={(e) => setBoutiqueFilter(e.target.value)}
-              className="h-9 pl-3 pr-8 bg-white border border-[#E4E0DB] rounded-[8px] text-xs font-medium text-[#111111] appearance-none focus:border-[#FF5A1F] outline-none cursor-pointer hover:bg-[#F7F7F5] transition-colors"
-            >
-              <option value="ALL">All Boutiques</option>
-              {boutiqueOptions.map((vendorName) => (
-                <option key={vendorName} value={vendorName}>
-                  {vendorName}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#6B6667] absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={boutiqueFilter}
+            onChange={setBoutiqueFilter}
+            ariaLabel="Filter reviews by boutique"
+            options={[
+              { value: "ALL", label: "All Boutiques" },
+              ...boutiqueOptions.map((vendorName) => ({ value: vendorName, label: vendorName })),
+            ]}
+          />
 
           {/* Clear Filters */}
           {(searchTerm || ratingFilter !== "ALL" || statusFilter !== "ALL" || boutiqueFilter !== "ALL") && (

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { Eye, EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api, clearAuthToken, getPortalRole } from "@/lib/api";
 import {
@@ -14,6 +15,7 @@ const REMEMBERED_EMAIL_KEY = "kudicart_admin_remembered_email";
 
 export default function LoginPage() {
   const router = useRouter();
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   // Form states
   const [email, setEmail] = useState("");
@@ -315,6 +317,7 @@ export default function LoginPage() {
                   lock
                 </span>
                 <input
+                  ref={passwordInputRef}
                   id="password"
                   name="password"
                   type={showPassword ? "text" : "password"}
@@ -342,16 +345,25 @@ export default function LoginPage() {
                   type="button"
                   id="togglePassword"
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  onClick={() => setShowPassword(!showPassword)}
+                  aria-pressed={showPassword}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setShowPassword((prev) => {
+                      const next = !prev;
+                      if (passwordInputRef.current) {
+                        passwordInputRef.current.type = next ? "text" : "password";
+                      }
+                      return next;
+                    });
+                  }}
                   disabled={isLoading}
-                  className="absolute right-2.5 p-1.5 rounded-[6px] hover:bg-[#F4F1EA] text-[#6B6667] hover:text-[#111111] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-[#FF5A1F]"
+                  className="absolute right-2.5 z-10 inline-flex items-center justify-center p-1.5 rounded-[6px] cursor-pointer hover:bg-[#F4F1EA] text-[#6B6667] hover:text-[#111111] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-[#FF5A1F] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <span
-                    className="material-symbols-outlined text-[18px]"
-                    aria-hidden="true"
-                  >
-                    {showPassword ? "visibility_off" : "visibility"}
-                  </span>
+                  {showPassword ? (
+                    <EyeOff className="w-[18px] h-[18px]" aria-hidden="true" />
+                  ) : (
+                    <Eye className="w-[18px] h-[18px]" aria-hidden="true" />
+                  )}
                 </button>
               </div>
               {passwordError && (
