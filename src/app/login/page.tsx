@@ -29,8 +29,31 @@ export default function LoginPage() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
-  // Restore remembered credentials on initial mount
+  // Restore remembered credentials and scrub any leaked query parameters from the URL
   useEffect(() => {
+    try {
+      if (typeof window !== "undefined" && window.location.search) {
+        const params = new URLSearchParams(window.location.search);
+        let modified = false;
+        for (const sensitiveKey of ["password", "email", "rememberMe"]) {
+          if (params.has(sensitiveKey)) {
+            params.delete(sensitiveKey);
+            modified = true;
+          }
+        }
+        if (modified) {
+          const nextSearch = params.toString();
+          const cleanedUrl =
+            window.location.pathname +
+            (nextSearch ? `?${nextSearch}` : "") +
+            window.location.hash;
+          window.history.replaceState(null, "", cleanedUrl);
+        }
+      }
+    } catch {
+      // Ignore URL scrub errors in restricted environments
+    }
+
     try {
       const isRemembered = localStorage.getItem(REMEMBER_ME_KEY) === "true";
       const savedEmail = localStorage.getItem(REMEMBERED_EMAIL_KEY);
@@ -253,7 +276,7 @@ export default function LoginPage() {
           )}
 
           {/* Sign In Form */}
-          <form className="space-y-4" onSubmit={handleSignIn} noValidate>
+          <form method="post" className="space-y-4" onSubmit={handleSignIn} noValidate>
             {/* Work Email Field */}
             <div className="space-y-1.5">
               <label
@@ -271,7 +294,6 @@ export default function LoginPage() {
                 </span>
                 <input
                   id="work-email"
-                  name="email"
                   type="email"
                   required
                   autoComplete="email"
@@ -319,7 +341,6 @@ export default function LoginPage() {
                 <input
                   ref={passwordInputRef}
                   id="password"
-                  name="password"
                   type={showPassword ? "text" : "password"}
                   required
                   autoComplete="current-password"
@@ -381,7 +402,6 @@ export default function LoginPage() {
               >
                 <input
                   id="remember-me"
-                  name="rememberMe"
                   type="checkbox"
                   checked={rememberMe}
                   disabled={isLoading}

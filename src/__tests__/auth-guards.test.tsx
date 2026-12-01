@@ -279,4 +279,26 @@ describe("Wave 2 Auth, Refresh, Role Guards & Vendor Logout", () => {
       "false"
     );
   });
+
+  it("never serializes credentials into URL query params and scrubs leaked params from URL", () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/login?email=admin%40affordz.in&password=admin123&next=/admin/dashboard"
+    );
+
+    const { container } = renderWithQuery(<LoginPage />);
+
+    const form = container.querySelector("form");
+    expect(form).not.toBeNull();
+    expect(form?.getAttribute("method")?.toLowerCase()).toBe("post");
+
+    const emailInput = screen.getByLabelText("Work Email Address");
+    const passwordInput = screen.getByLabelText("Password");
+    expect(emailInput.getAttribute("name")).toBeNull();
+    expect(passwordInput.getAttribute("name")).toBeNull();
+
+    expect(window.location.search).toBe("?next=%2Fadmin%2Fdashboard");
+    window.history.replaceState(null, "", "/");
+  });
 });
