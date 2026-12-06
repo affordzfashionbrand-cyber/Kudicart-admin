@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import {
   Image as ImageIcon,
   Plus,
@@ -13,6 +14,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { adminApi } from "@/lib/api";
+import { isValidHttpOrRelativeUrl } from "@/lib/validation";
 import type { HomeBanner } from "@/types/marketing";
 
 export default function VendorBannersPage() {
@@ -28,6 +30,15 @@ export default function VendorBannersPage() {
   const [discountText, setDiscountText] = useState("");
   const [placement, setPlacement] = useState<"HERO_CAROUSEL" | "EDITORIAL_STRIP" | "MODERN_REDEFINED">("HERO_CAROUSEL");
   const [targetGender, setTargetGender] = useState("All");
+  const [bannerTargetType, setBannerTargetType] = useState<"CATEGORY" | "PRODUCT">("PRODUCT");
+  const [selectedCategoryId, setSelectedCategoryId] = useState("");
+  const [selectedProductId, setSelectedProductId] = useState("");
+  const [eligibleCategories, setEligibleCategories] = useState<Array<{ id: string; name: string; productCount: number }>>([]);
+  const [eligibleProducts, setEligibleProducts] = useState<Array<{ id: string; title: string; price: number; categoryId: string; categoryName: string }>>([]);
+  const [allowedPlacements, setAllowedPlacements] = useState<Array<{ value: "HERO_CAROUSEL" | "EDITORIAL_STRIP" | "MODERN_REDEFINED"; label: string }>>([
+    { value: "HERO_CAROUSEL", label: "Home Hero Carousel" },
+    { value: "EDITORIAL_STRIP", label: "Editorial Strip" },
+  ]);
   const [imageUrl, setImageUrl] = useState("");
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -35,8 +46,19 @@ export default function VendorBannersPage() {
   const loadBanners = useCallback(async () => {
     try {
       setError(null);
-      const res = await adminApi.vendorPortal.getBanners();
-      setBanners(res?.banners || []);
+      const [bannerRes, targetsRes] = await Promise.all([
+        adminApi.vendorPortal.getBanners(),
+        adminApi.vendorPortal.getBannerEligibleTargets().catch(() => null),
+      ]);
+      setBanners(bannerRes?.banners || []);
+      if (targetsRes) {
+        setEligibleCategories(targetsRes.categories || []);
+        setEligibleProducts(targetsRes.products || []);
+        if (Array.isArray(targetsRes.allowedPlacements) && targetsRes.allowedPlacements.length > 0) {
+          setAllowedPlacements(targetsRes.allowedPlacements);
+          setPlacement(targetsRes.allowedPlacements[0].value);
+        }
+      }
     } catch (err: any) {
       setError(err?.message || "Failed to load promotional banners.");
     } finally {
@@ -79,6 +101,22 @@ export default function VendorBannersPage() {
       setError("Banner title and image are required.");
       return;
     }
+    if (title.trim().length > 150 || subtitle.trim().length > 200 || discountText.trim().length > 80) {
+      setError("Banner title, subtitle, or discount text exceeds maximum length.");
+      return;
+    }
+    if (!isValidHttpOrRelativeUrl(imageUrl)) {
+      setError("Please enter a valid HTTP(S) image URL or upload an image.");
+      return;
+    }
+    if (bannerTargetType === "PRODUCT" && !selectedProductId) {
+      setError("Please select one of your boutique products for this banner.");
+      return;
+    }
+    if (bannerTargetType === "CATEGORY" && !selectedCategoryId) {
+      setError("Please select a category where your boutique has products.");
+      return;
+    }
     try {
       setSubmitting(true);
       setError(null);
@@ -89,10 +127,16 @@ export default function VendorBannersPage() {
         imageUrl: imageUrl.trim(),
         placement,
         targetGender,
+        actionType: bannerTargetType,
+        ...(bannerTargetType === "PRODUCT"
+          ? { productId: selectedProductId, actionValue: selectedProductId }
+          : { categoryId: selectedCategoryId, actionValue: selectedCategoryId }),
       });
       setTitle("");
       setSubtitle("");
       setDiscountText("");
+      setSelectedCategoryId("");
+      setSelectedProductId("");
       setImageUrl("");
       setIsFormOpen(false);
       setToast("Banner submitted for Central Admin approval.");
@@ -253,9 +297,11 @@ export default function VendorBannersPage() {
                   onChange={(e) => setPlacement(e.target.value as any)}
                   className="w-full h-9 px-2.5 text-xs rounded-[8px] border border-[#E4E0DB] bg-white focus:border-[#FF5A1F] focus:outline-none"
                 >
-                  <option value="HERO_CAROUSEL">Home Hero Carousel</option>
-                  <option value="EDITORIAL_STRIP">Editorial Strip</option>
-                  <option value="MODERN_REDEFINED">Feature Banner</option>
+                  {allowedPlacements.map((p) => (
+                    <option key={p.value} value={p.value}>
+                      {p.label}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -271,6 +317,78 @@ export default function VendorBannersPage() {
                   <option value="Kids">Kids</option>
                 </select>
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#111111] mb-1">
+                Banner Type *
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBannerTargetType("PRODUCT")}
+                  className={`h-9 rounded-[8px] border text-xs font-medium transition-colors ${
+                    bannerTargetType === "PRODUCT"
+                      ? "bg-[#111111] text-white border-[#111111]"
+                      : "bg-[#F7F7F5] text-[#6B6667] border-[#E4E0DB] hover:bg-[#F4F1EA]"
+                  }`}
+                >
+                  Product Banner
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBannerTargetType("CATEGORY")}
+                  className={`h-9 rounded-[8px] border text-xs font-medium transition-colors ${
+                    bannerTargetType === "CATEGORY"
+                      ? "bg-[#111111] text-white border-[#111111]"
+                      : "bg-[#F7F7F5] text-[#6B6667] border-[#E4E0DB] hover:bg-[#F4F1EA]"
+                  }`}
+                >
+                  Category Banner
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#111111] mb-1">
+                {bannerTargetType === "PRODUCT" ? "Select Your Boutique Product *" : "Select Your Product Category *"}
+              </label>
+              {eligibleProducts.length === 0 ? (
+                <div className="h-9 px-3 rounded-[8px] border border-[#FDE68A] bg-[#FFFBEB] text-[11px] text-[#B45309] flex items-center justify-between">
+                  <span>Add at least one product to create a banner.</span>
+                  <Link href="/vendor/products" className="font-semibold underline">
+                    Add Product
+                  </Link>
+                </div>
+              ) : bannerTargetType === "PRODUCT" ? (
+                <select
+                  required
+                  value={selectedProductId}
+                  onChange={(e) => setSelectedProductId(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs rounded-[8px] border border-[#E4E0DB] bg-white focus:border-[#FF5A1F] focus:outline-none"
+                >
+                  <option value="">Select Product from Your Store</option>
+                  {eligibleProducts.map((prod) => (
+                    <option key={prod.id} value={prod.id}>
+                      {prod.title} ({prod.categoryName})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  required
+                  value={selectedCategoryId}
+                  onChange={(e) => setSelectedCategoryId(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs rounded-[8px] border border-[#E4E0DB] bg-white focus:border-[#FF5A1F] focus:outline-none"
+                >
+                  <option value="">Select Category with Your Products</option>
+                  {eligibleCategories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name} ({cat.productCount} {cat.productCount === 1 ? "product" : "products"})
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 

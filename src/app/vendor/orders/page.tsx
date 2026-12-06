@@ -19,6 +19,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { adminApi } from "@/lib/api";
 import { useRealtimeOrderFeed } from "@/hooks/useRealtimeOrderFeed";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import {
   formatFulfillmentBadgeLabel,
   mapBackendOrderToWebOrder,
@@ -56,6 +57,7 @@ function VendorOrdersContent() {
   }, [urlSearchParam]);
   const [rejectTarget, setRejectTarget] = useState<Order | null>(null);
   const [rejectReason, setRejectReason] = useState<string>("");
+  useBodyScrollLock(Boolean(selectedOrder || rejectTarget));
   const [toastMessage, setToastMessage] = useState<{
     text: string;
     tone: "success" | "error";
@@ -130,14 +132,25 @@ function VendorOrdersContent() {
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
       if (searchTerm.trim()) {
-        const q = searchTerm.toLowerCase().trim();
+        const q = searchTerm.toLowerCase().trim().replace(/^#/, "");
+        const matchesId = o.id.toLowerCase().includes(q);
         const matchesNumber = o.orderNumber.toLowerCase().includes(q);
         const matchesGroup =
           (o.groupNumber || "").toLowerCase().includes(q) ||
           (o.checkoutGroupId || "").toLowerCase().includes(q);
         const matchesCustomer = o.customerName.toLowerCase().includes(q);
+        const matchesPhone = (o.customerPhone || "").toLowerCase().includes(q);
         const matchesCity = o.customerAddress.city.toLowerCase().includes(q);
-        if (!matchesNumber && !matchesGroup && !matchesCustomer && !matchesCity) {
+        const matchesItem = o.items.some((i) => i.title.toLowerCase().includes(q));
+        if (
+          !matchesId &&
+          !matchesNumber &&
+          !matchesGroup &&
+          !matchesCustomer &&
+          !matchesPhone &&
+          !matchesCity &&
+          !matchesItem
+        ) {
           return false;
         }
       }
@@ -256,8 +269,45 @@ function VendorOrdersContent() {
       )}
 
       {/* Tabs & Search Toolbar */}
-      <section className="bg-white border border-[#E4E0DB] rounded-[10px] p-3 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+      <section className="bg-white border border-[#E4E0DB] rounded-[10px] p-3.5 shadow-2xs space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="relative w-full sm:max-w-sm">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B6667]" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search order ID, group, customer, phone, or item..."
+              className="w-full h-[36px] pl-9 pr-8 text-xs bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] focus:outline-none focus:border-[#FF5A1F] focus:bg-white text-[#111111] placeholder:text-[#6B6667]"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6B6667] hover:text-[#111111]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {(searchTerm.trim() !== "" || activeTab !== "ALL") && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm("");
+                setActiveTab("ALL");
+              }}
+              className="h-[34px] px-3 rounded-[8px] border border-[#E4E0DB] bg-[#F7F7F5] hover:bg-[#F4F1EA] text-xs font-medium text-[#111111] inline-flex items-center gap-1.5 self-start sm:self-auto"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Clear Filters</span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#E4E0DB]">
           {VENDOR_TABS.map((tab) => (
             <button
               key={tab.id}
@@ -271,17 +321,6 @@ function VendorOrdersContent() {
               {tab.label}
             </button>
           ))}
-        </div>
-
-        <div className="relative w-full sm:w-64">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B6667]" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search order or customer..."
-            className="w-full h-[36px] pl-9 pr-3 text-xs bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] focus:outline-none focus:border-[#FF5A1F] focus:bg-white text-[#111111] placeholder:text-[#6B6667]"
-          />
         </div>
       </section>
 

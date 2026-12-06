@@ -2,6 +2,9 @@
 
 import React, { useState, useEffect } from "react";
 import { api } from "@/lib/api";
+import { ADMIN_LIMITS, ADMIN_PATTERNS, isValidEmail, isValidIndianPhone } from "@/lib/validation";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { HubMapPicker } from "@/components/admin/HubMapPicker";
 
 interface OnboardVendorModalProps {
   isOpen: boolean;
@@ -26,11 +29,17 @@ export function OnboardVendorModal({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [gstin, setGstin] = useState("");
+  const [registeredLegalName, setRegisteredLegalName] = useState("");
+  const [lat, setLat] = useState("");
+  const [lng, setLng] = useState("");
   const [initialPassword, setInitialPassword] = useState("");
-  const [operatingHub, setOperatingHub] = useState("Bandra West Node");
-  const [category, setCategory] = useState("Women Ethnic");
-  const [assignedRole, setAssignedRole] = useState("Vendor Boutique Manager");
+  const [operatingHub, setOperatingHub] = useState("");
+  const [category, setCategory] = useState("");
+  const [assignedRole, setAssignedRole] = useState("");
   const [availableRoles, setAvailableRoles] = useState<Array<{ id: string; name: string }>>([]);
+
+  useBodyScrollLock(isOpen);
 
   // Category commissions: categoryId -> commission %
   const [categories, setCategories] = useState<CategoryOption[]>([]);
@@ -82,12 +91,6 @@ export function OnboardVendorModal({
         const rows = Array.isArray(res?.data) ? res.data : [];
         if (rows.length > 0) {
           setAvailableRoles(rows);
-          const defaultVendorRole =
-            rows.find((r: any) => r.slug === "vendor-boutique-manager" || r.name === "Vendor Boutique Manager") ||
-            rows[0];
-          if (defaultVendorRole) {
-            setAssignedRole(defaultVendorRole.name);
-          }
         }
       })
       .catch(() => {});
@@ -113,20 +116,74 @@ export function OnboardVendorModal({
       return;
     }
 
+    if (!assignedRole.trim()) {
+      setError("Please select an Access Role.");
+      return;
+    }
+
+    if (!isValidEmail(email)) {
+      setError("Please enter a valid login email address.");
+      return;
+    }
+
+    if (initialPassword.trim() && initialPassword.trim().length < ADMIN_LIMITS.PASSWORD_MIN) {
+      setError("Initial portal password must be at least 6 characters.");
+      return;
+    }
+
+    const cleanGstin = gstin.trim().toUpperCase();
+    if (cleanGstin && !ADMIN_PATTERNS.GSTIN.test(cleanGstin)) {
+      setError("GSTIN must be a valid 15-character code (e.g. 29AABCU9603R1ZM).");
+      return;
+    }
+
+    const parsedLat = lat.trim() ? Number(lat) : undefined;
+    const parsedLng = lng.trim() ? Number(lng) : undefined;
+    if (
+      (parsedLat !== undefined && (!Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90)) ||
+      (parsedLng !== undefined && (!Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180))
+    ) {
+      setError("Please enter valid latitude (-90 to 90) and longitude (-180 to 180) coordinates.");
+      return;
+    }
+
     const cleanPhone = phone.trim().replace(/\D/g, "");
-    if (cleanPhone.length < 10) {
-      setError("Please enter a valid 10-digit mobile number.");
+    if (!isValidIndianPhone(phone)) {
+      setError("Please enter a valid 10-digit Indian mobile number.");
       return;
     }
 
     // Build category commissions array
     const categoryCommissions = Object.entries(commissions).map(([catId, rate]) => ({
       categoryId: catId,
-      commissionRate: Number(rate) || 0,
+      commissionRate: Number(rate),
     }));
 
     if (categoryCommissions.length === 0) {
       setError("Please configure at least one category commission rate.");
+      return;
+    }
+    if (categoryCommissions.some((c) => !Number.isFinite(c.commissionRate) || c.commissionRate < 0 || c.commissionRate > 100)) {
+      setError("Category commission rates must be between 0% and 100%.");
+      return;
+    }
+
+    if (accountNumber.trim()) {
+      if (!ADMIN_PATTERNS.BANK_ACCOUNT.test(accountNumber.trim())) {
+        setError("Bank account number must be 9 to 18 digits.");
+        return;
+      }
+      if (!ifsc.trim() || !ADMIN_PATTERNS.IFSC.test(ifsc.trim().toUpperCase())) {
+        setError("Please enter a valid 11-character IFSC code (e.g. HDFC0001234).");
+        return;
+      }
+      if (!bankName.trim()) {
+        setError("Bank name is required when providing a bank account number.");
+        return;
+      }
+    }
+    if (upiId.trim() && !ADMIN_PATTERNS.UPI_ID.test(upiId.trim())) {
+      setError("Please enter a valid UPI ID (e.g. name@bank).");
       return;
     }
 
@@ -138,8 +195,12 @@ export function OnboardVendorModal({
         email: email.trim().toLowerCase(),
         phone: cleanPhone.slice(-10),
         address: address.trim(),
-        operatingHub,
-        category,
+        ...(gstin.trim() ? { gstin: gstin.trim().toUpperCase() } : {}),
+        ...(registeredLegalName.trim() ? { registeredLegalName: registeredLegalName.trim() } : {}),
+        ...(parsedLat !== undefined ? { latitude: parsedLat } : {}),
+        ...(parsedLng !== undefined ? { longitude: parsedLng } : {}),
+        ...(operatingHub.trim() ? { operatingHub: operatingHub.trim() } : {}),
+        ...(category.trim() ? { category: category.trim() } : {}),
         role: assignedRole,
         categoryCommissions,
         ...(initialPassword.trim() ? { password: initialPassword.trim() } : {}),
@@ -177,10 +238,10 @@ export function OnboardVendorModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-[12px] border border-[#E4E0DB] max-w-2xl w-full p-6 shadow-2xl space-y-5 my-8 max-h-[90vh] overflow-y-auto"
+        className="bg-white rounded-[12px] border border-[#E4E0DB] max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto"
       >
         {createdCredentials ? (
           // Success State
@@ -257,6 +318,13 @@ export function OnboardVendorModal({
                   setEmail("");
                   setPhone("");
                   setAddress("");
+                  setGstin("");
+                  setRegisteredLegalName("");
+                  setLat("");
+                  setLng("");
+                  setOperatingHub("");
+                  setCategory("");
+                  setAssignedRole("");
                   setInitialPassword("");
                   onClose();
                 }}
@@ -366,6 +434,31 @@ export function OnboardVendorModal({
                   />
                 </div>
                 <div>
+                  <label className="block font-medium text-[#111111] mb-1">
+                    Registered Legal Name
+                  </label>
+                  <input
+                    type="text"
+                    value={registeredLegalName}
+                    onChange={(e) => setRegisteredLegalName(e.target.value)}
+                    placeholder="e.g. Ananya Silks Pvt. Ltd."
+                    className="w-full h-9 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-[#111111] mb-1">
+                    GSTIN
+                  </label>
+                  <input
+                    type="text"
+                    value={gstin}
+                    onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                    placeholder="e.g. 27AABCU9603R1ZM"
+                    maxLength={15}
+                    className="w-full h-9 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] uppercase font-mono focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
+                  />
+                </div>
+                <div>
                   <label className="block font-medium text-[#111111] mb-1">Operating Hub Node</label>
                   <input
                     type="text"
@@ -387,6 +480,43 @@ export function OnboardVendorModal({
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block font-medium text-[#111111] mb-1">
+                    Pin Boutique Store Location
+                  </label>
+                  <div className="space-y-2.5">
+                    <HubMapPicker
+                      mode="picker"
+                      lat={lat}
+                      lng={lng}
+                      onPinChange={({ lat: nextLat, lng: nextLng, address: nextAddress }) => {
+                        setLat(nextLat);
+                        setLng(nextLng);
+                        if (nextAddress && !address.trim()) {
+                          setAddress(nextAddress);
+                        }
+                      }}
+                    />
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <input
+                        type="number"
+                        step="any"
+                        value={lat}
+                        onChange={(e) => setLat(e.target.value)}
+                        placeholder="Latitude (e.g. 19.0596)"
+                        className="w-full h-8 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] font-mono focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
+                      />
+                      <input
+                        type="number"
+                        step="any"
+                        value={lng}
+                        onChange={(e) => setLng(e.target.value)}
+                        placeholder="Longitude (e.g. 72.8295)"
+                        className="w-full h-8 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] font-mono focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-medium text-[#111111] mb-1">
                     Initial Portal Password <span className="text-[#6B6667] font-normal">(Optional — min 6 chars, or leave blank to auto-generate)</span>
                   </label>
                   <input
@@ -404,8 +534,10 @@ export function OnboardVendorModal({
                   <select
                     value={assignedRole}
                     onChange={(e) => setAssignedRole(e.target.value)}
+                    required
                     className="w-full h-9 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
                   >
+                    <option value="">Select Access Role</option>
                     {(availableRoles.length > 0
                       ? availableRoles
                       : [{ id: "vendor-boutique-manager", name: "Vendor Boutique Manager" }]

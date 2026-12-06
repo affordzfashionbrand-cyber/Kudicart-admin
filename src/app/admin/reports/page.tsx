@@ -16,6 +16,7 @@ import { ReportCategory, ReportingPeriod } from "@/types/reports";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { formatINR } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { isValidDateRange } from "@/lib/validation";
 
 const REPORT_TABS: Array<{
   id: ReportCategory;
@@ -79,6 +80,11 @@ export default function AdminReportsPage() {
   const [rows, setRows] = useState<Record<string, any>[]>([]);
 
   const loadReport = useCallback(async () => {
+    if (period === "CUSTOM" && !isValidDateRange(customStart, customEnd)) {
+      setError("End date must be on or after the start date.");
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {

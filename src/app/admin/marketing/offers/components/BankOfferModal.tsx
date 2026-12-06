@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import { X, Tag, Palette, ShieldCheck, Eye } from "lucide-react";
 import { api } from "@/lib/api";
+import { ADMIN_LIMITS, isValidHttpOrRelativeUrl } from "@/lib/validation";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import type { BankOffer, CreateBankOfferInput } from "@/types/marketing";
 
 interface BankOfferModalProps {
@@ -30,6 +32,7 @@ export function BankOfferModal({
   onSaved,
 }: BankOfferModalProps) {
   const isEditing = Boolean(offer);
+  useBodyScrollLock(isOpen);
 
   const [bankName, setBankName] = useState(offer?.bankName || "");
   const [badgeBgColor, setBadgeBgColor] = useState(offer?.badgeBgColor || "#861F41");
@@ -50,8 +53,26 @@ export function BankOfferModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bankName.trim() || !title.trim() || !discountText.trim() || !details.trim()) {
-      setError("Please fill in Bank Name, Title, Discount Text, and Detailed Terms.");
+    if (!bankName.trim() || !title.trim() || !subtitle.trim() || !discountText.trim() || !details.trim()) {
+      setError("Please fill in Bank Name, Title, Subtitle, Discount Text, and Detailed Terms.");
+      return;
+    }
+    if (
+      bankName.trim().length > ADMIN_LIMITS.SHORT_TEXT_MAX ||
+      title.trim().length > 150 ||
+      subtitle.trim().length > 200 ||
+      details.trim().length > ADMIN_LIMITS.DESCRIPTION_MAX
+    ) {
+      setError("One or more fields exceed maximum allowed character length.");
+      return;
+    }
+    if (termsUrl.trim() && !isValidHttpOrRelativeUrl(termsUrl)) {
+      setError("Terms URL must be a valid HTTP(S) URL.");
+      return;
+    }
+    const orderNum = Number(displayOrder);
+    if (!Number.isInteger(orderNum) || orderNum < 0) {
+      setError("Display order must be a non-negative integer.");
       return;
     }
 

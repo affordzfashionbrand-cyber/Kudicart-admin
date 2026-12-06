@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { ADMIN_LIMITS } from "@/lib/validation";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HubMapPicker } from "@/components/admin/HubMapPicker";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -155,7 +156,15 @@ export default function AdminHubsPage() {
       setFormError("Hub name, locality, and full address are required.");
       return;
     }
+    if (name.length > ADMIN_LIMITS.NAME_MAX || locality.length > ADMIN_LIMITS.SHORT_TEXT_MAX || address.length > ADMIN_LIMITS.ADDRESS_MAX) {
+      setFormError("Hub name, locality, or address exceeds maximum allowed length.");
+      return;
+    }
 
+    if (!formState.lat.trim() || !formState.lng.trim()) {
+      setFormError("Latitude and longitude are required.");
+      return;
+    }
     const lat = Number(formState.lat);
     const lng = Number(formState.lng);
     if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
@@ -168,10 +177,10 @@ export default function AdminHubsPage() {
     }
 
     const deliveryMinutes = formState.deliveryMinutes.trim()
-      ? Math.floor(Number(formState.deliveryMinutes))
+      ? Number(formState.deliveryMinutes)
       : 30;
-    if (!Number.isFinite(deliveryMinutes) || deliveryMinutes < 1) {
-      setFormError("Preparation SLA minutes must be at least 1.");
+    if (!Number.isInteger(deliveryMinutes) || deliveryMinutes < 1 || deliveryMinutes > 1440) {
+      setFormError("Preparation SLA minutes must be a whole number between 1 and 1440.");
       return;
     }
 

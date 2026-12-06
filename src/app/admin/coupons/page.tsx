@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { ADMIN_PATTERNS, isValidDateRange } from "@/lib/validation";
 import { formatINR } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -190,8 +191,8 @@ export default function AdminCouponsPage() {
     setFormError(null);
 
     const code = formState.code.trim().toUpperCase();
-    if (!code || code.length < 3) {
-      setFormError("Coupon code must be at least 3 characters.");
+    if (!code || !ADMIN_PATTERNS.COUPON_CODE.test(code)) {
+      setFormError("Coupon code must be 3 to 50 alphanumeric characters, hyphens, or underscores.");
       return;
     }
 
@@ -217,6 +218,10 @@ export default function AdminCouponsPage() {
       setFormError("Expiry date is required.");
       return;
     }
+    if (formState.startDate && !isValidDateRange(formState.startDate, formState.endDate)) {
+      setFormError("Expiry date must be on or after the start date.");
+      return;
+    }
 
     const startIso = formState.startDate
       ? new Date(`${formState.startDate}T00:00:00.000Z`).toISOString()
@@ -227,22 +232,26 @@ export default function AdminCouponsPage() {
       ? Number(formState.maxDiscount)
       : undefined;
     const usageLimitNum = formState.usageLimit.trim()
-      ? Math.floor(Number(formState.usageLimit))
+      ? Number(formState.usageLimit)
       : undefined;
     const perUserLimitNum = formState.perUserLimit.trim()
-      ? Math.floor(Number(formState.perUserLimit))
+      ? Number(formState.perUserLimit)
       : undefined;
 
     if (maxDiscountNum !== undefined && (!Number.isFinite(maxDiscountNum) || maxDiscountNum <= 0)) {
       setFormError("Max discount cap must be a positive number.");
       return;
     }
-    if (usageLimitNum !== undefined && (!Number.isFinite(usageLimitNum) || usageLimitNum <= 0)) {
-      setFormError("Usage limit must be a positive integer.");
+    if (usageLimitNum !== undefined && (!Number.isInteger(usageLimitNum) || usageLimitNum <= 0)) {
+      setFormError("Usage limit must be a positive whole number.");
       return;
     }
-    if (perUserLimitNum !== undefined && (!Number.isFinite(perUserLimitNum) || perUserLimitNum <= 0)) {
-      setFormError("Per-account usage limit must be a positive integer.");
+    if (perUserLimitNum !== undefined && (!Number.isInteger(perUserLimitNum) || perUserLimitNum <= 0)) {
+      setFormError("Per-account usage limit must be a positive whole number.");
+      return;
+    }
+    if (usageLimitNum !== undefined && perUserLimitNum !== undefined && perUserLimitNum > usageLimitNum) {
+      setFormError("Per-account usage limit cannot exceed the total usage limit.");
       return;
     }
 

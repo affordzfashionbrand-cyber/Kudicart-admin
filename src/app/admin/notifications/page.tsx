@@ -30,6 +30,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { api } from "@/lib/api";
+import { ADMIN_LIMITS } from "@/lib/validation";
 
 export default function AdminNotificationsPage() {
   const queryClient = useQueryClient();
@@ -165,6 +166,16 @@ export default function AdminNotificationsPage() {
 
   const handleBroadcastSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!broadcastTitle.trim() || !broadcastNote.trim()) {
+      setToastMessage("Alert title and dispatch note are required.");
+      setTimeout(() => setToastMessage(null), 4000);
+      return;
+    }
+    if (broadcastTitle.trim().length > 150 || broadcastNote.trim().length > ADMIN_LIMITS.NOTE_MAX) {
+      setToastMessage("Alert title or dispatch note exceeds maximum length.");
+      setTimeout(() => setToastMessage(null), 4000);
+      return;
+    }
     setBroadcastModalOpen(true);
   };
 

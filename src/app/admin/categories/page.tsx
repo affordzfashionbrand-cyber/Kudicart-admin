@@ -6,6 +6,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { api } from "@/lib/api";
+import { ADMIN_LIMITS, ADMIN_PATTERNS, isValidHttpOrRelativeUrl } from "@/lib/validation";
 
 type CategoryLevel = 1 | 2 | 3;
 
@@ -272,8 +273,25 @@ export default function AdminCategoriesPage() {
 
   const validateForm = () => {
     const errors: Record<string, string> = {};
-    if (!formData.name.trim()) errors.name = "Category name is required.";
-    if (!formData.code.trim()) errors.code = "Category code is required.";
+    const name = formData.name.trim();
+    const code = formData.code.trim().toUpperCase();
+    const slug = formData.slug.trim();
+
+    if (!name) errors.name = "Category name is required.";
+    else if (name.length > ADMIN_LIMITS.SHORT_TEXT_MAX) errors.name = `Category name cannot exceed ${ADMIN_LIMITS.SHORT_TEXT_MAX} characters.`;
+
+    if (!code) errors.code = "Category code is required.";
+    else if (!ADMIN_PATTERNS.CATEGORY_CODE.test(code)) errors.code = "Code must be 2-50 uppercase letters, digits, hyphens, or underscores.";
+
+    if (slug && !ADMIN_PATTERNS.SLUG.test(slug)) {
+      errors.slug = "Slug must contain only lowercase letters, numbers, and hyphens.";
+    }
+    if (formData.image.trim() && !isValidHttpOrRelativeUrl(formData.image)) {
+      errors.image = "Please enter a valid HTTP(S) image URL or upload an image.";
+    }
+    if (formData.description.trim().length > ADMIN_LIMITS.DESCRIPTION_MAX) {
+      errors.description = `Description cannot exceed ${ADMIN_LIMITS.DESCRIPTION_MAX} characters.`;
+    }
 
     if (selectedLevel === 2 && !selectedMainId) {
       errors.mainCategory = "Please select a Main Category.";

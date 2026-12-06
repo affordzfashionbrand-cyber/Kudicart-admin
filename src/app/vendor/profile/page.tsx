@@ -11,6 +11,7 @@ import {
   Building2,
 } from "lucide-react";
 import { api, getStoredProfile } from "@/lib/api";
+import { ADMIN_LIMITS, isValidIndianPhone } from "@/lib/validation";
 
 function computeInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -109,6 +110,25 @@ export default function VendorProfilePage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!storeData.businessName.trim() || !storeData.managerName.trim() || !storeData.registeredAddress.trim()) {
+      setToastMessage("Store name, manager name, and registered address are required.");
+      setTimeout(() => setToastMessage(null), 4000);
+      return;
+    }
+    if (
+      storeData.businessName.trim().length > ADMIN_LIMITS.NAME_MAX ||
+      storeData.managerName.trim().length > ADMIN_LIMITS.NAME_MAX ||
+      storeData.registeredAddress.trim().length > ADMIN_LIMITS.ADDRESS_MAX
+    ) {
+      setToastMessage("One or more fields exceed maximum allowed length.");
+      setTimeout(() => setToastMessage(null), 4000);
+      return;
+    }
+    if (storeData.managerPhone.trim() && !isValidIndianPhone(storeData.managerPhone)) {
+      setToastMessage("Please enter a valid 10-digit Indian mobile number.");
+      setTimeout(() => setToastMessage(null), 4000);
+      return;
+    }
     setSaving(true);
     try {
       const res = await api.vendorAuth.updateProfile({

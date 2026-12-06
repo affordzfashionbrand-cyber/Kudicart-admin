@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { CascadingCategorySelector } from "@/components/admin/CascadingCategorySelector";
 import { api, ApiError } from "@/lib/api";
+import { ADMIN_LIMITS, ADMIN_PATTERNS, isValidHttpOrRelativeUrl } from "@/lib/validation";
 import type { CategoryItem } from "@/types/categories";
 import type { CreateDarkStoreProductInput, DarkStoreHub, ProductColor } from "@/types/products";
 
@@ -342,9 +343,13 @@ export default function AddDarkStoreProductPage() {
 
     if (!title.trim()) {
       errors.title = "Product title is required.";
+    } else if (title.trim().length > ADMIN_LIMITS.TITLE_MAX) {
+      errors.title = `Product title cannot exceed ${ADMIN_LIMITS.TITLE_MAX} characters.`;
     }
     if (!description.trim()) {
       errors.description = "Product description is required.";
+    } else if (description.trim().length > ADMIN_LIMITS.DESCRIPTION_MAX) {
+      errors.description = `Description cannot exceed ${ADMIN_LIMITS.DESCRIPTION_MAX} characters.`;
     }
     if (!categoryId) {
       errors.categoryId = "Please select a category.";
@@ -377,13 +382,21 @@ export default function AddDarkStoreProductPage() {
 
     if (colors.length === 0) {
       errors.colors = "At least one shade / colorway must be selected.";
+    } else if (colors.some((c) => !ADMIN_PATTERNS.HEX_COLOR.test((c.hex || "").trim()))) {
+      errors.colors = "Each colorway must have a valid hex color (e.g. #112233).";
+    } else if (colors.some((c) => c.stockQuantity !== undefined && (!Number.isFinite(Number(c.stockQuantity)) || Number(c.stockQuantity) < 0))) {
+      errors.colors = "Colorway stock quantity cannot be negative.";
     }
 
     if (!image.trim()) {
       errors.image = "Primary product image is required.";
+    } else if (!isValidHttpOrRelativeUrl(image)) {
+      errors.image = "Primary product image must be a valid HTTP(S) URL or uploaded asset.";
     }
     if (!altText.trim()) {
       errors.altText = "Accessibility alt text is required.";
+    } else if (altText.trim().length > 255) {
+      errors.altText = "Alt text cannot exceed 255 characters.";
     }
 
     setValidationErrors(errors);

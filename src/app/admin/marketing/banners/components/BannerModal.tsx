@@ -3,8 +3,10 @@
 import React, { useState } from "react";
 import { X, Upload, Image as ImageIcon, Sparkles, Calendar, Layers, Eye } from "lucide-react";
 import { api } from "@/lib/api";
+import { ADMIN_LIMITS, isValidDateRange, isValidHttpOrRelativeUrl, validateImageFile } from "@/lib/validation";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { DeepLinkSelector } from "./DeepLinkSelector";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import type { BannerPlacement, BannerTargetApp, CreateBannerInput, DeepLinkActionType, HomeBanner } from "@/types/marketing";
 
 interface BannerModalProps {
@@ -23,6 +25,7 @@ export function BannerModal({
   onSaved,
 }: BannerModalProps) {
   const effectiveTargetApp: BannerTargetApp = banner?.targetApp || targetApp;
+  useBodyScrollLock(isOpen);
   const isDriverBanner = effectiveTargetApp === "DRIVER";
   const isEditing = Boolean(banner);
 
@@ -69,6 +72,12 @@ export function BannerModal({
     const file = e.target.files?.[0];
     if (!file) return;
 
+    const fileError = validateImageFile(file);
+    if (fileError) {
+      setError(fileError);
+      return;
+    }
+
     try {
       setIsUploading(true);
       setError(null);
@@ -89,8 +98,33 @@ export function BannerModal({
       setError("Heading 1 is required.");
       return;
     }
-    if (!imageUrl.trim()) {
-      setError("Banner image asset URL is required.");
+    if (title1.trim().length > 150 || title2.trim().length > 150) {
+      setError("Banner headings cannot exceed 150 characters.");
+      return;
+    }
+    if (!imageUrl.trim() || !isValidHttpOrRelativeUrl(imageUrl)) {
+      setError("A valid banner image asset URL is required.");
+      return;
+    }
+    if (mobileImageUrl.trim() && !isValidHttpOrRelativeUrl(mobileImageUrl)) {
+      setError("Mobile image URL must be a valid HTTP(S) URL or relative path.");
+      return;
+    }
+    if (actionType === "EXTERNAL_URL" && (!(actionValue || "").trim() || !isValidHttpOrRelativeUrl(actionValue || ""))) {
+      setError("Please provide a valid destination URL for External URL action.");
+      return;
+    }
+    const orderNum = Number(displayOrder);
+    if (!Number.isInteger(orderNum) || orderNum < 0) {
+      setError("Display order must be a non-negative integer.");
+      return;
+    }
+    if (startDate && endDate && !isValidDateRange(startDate, endDate)) {
+      setError("End date/time must be on or after the start date/time.");
+      return;
+    }
+    if (title1.trim().length > ADMIN_LIMITS.TITLE_MAX) {
+      setError("Heading 1 is too long.");
       return;
     }
 

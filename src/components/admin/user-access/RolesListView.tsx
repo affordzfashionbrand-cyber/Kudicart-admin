@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { AdminRoleDefinition } from "@/types/user-access";
 import { api } from "@/lib/api";
+import { ADMIN_LIMITS } from "@/lib/validation";
 
 export function RolesListView() {
   const [roles, setRoles] = useState<AdminRoleDefinition[]>([]);
@@ -67,7 +68,18 @@ export function RolesListView() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nameInput.trim()) return;
+    if (!nameInput.trim() || nameInput.trim().length < 2) {
+      showToast("Role name must be at least 2 characters.", "error");
+      return;
+    }
+    if (nameInput.trim().length > ADMIN_LIMITS.SHORT_TEXT_MAX) {
+      showToast(`Role name cannot exceed ${ADMIN_LIMITS.SHORT_TEXT_MAX} characters.`, "error");
+      return;
+    }
+    if (descInput.trim().length > ADMIN_LIMITS.NOTE_MAX) {
+      showToast(`Description cannot exceed ${ADMIN_LIMITS.NOTE_MAX} characters.`, "error");
+      return;
+    }
     setSubmitting(true);
     try {
       if (editingRole) {

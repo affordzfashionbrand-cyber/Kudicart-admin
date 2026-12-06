@@ -1311,6 +1311,21 @@ export const api = {
         body: JSON.stringify({ items }),
       });
     },
+    getBannerPlacementSettings: async () => {
+      return request<
+        Record<string, { label: string; customerVisible: boolean; vendorAllowed: boolean }>
+      >("/admin/home/banners/placement-settings");
+    },
+    updateBannerPlacementSettings: async (
+      data: Record<string, { customerVisible?: boolean; vendorAllowed?: boolean }>
+    ) => {
+      return request<
+        Record<string, { label: string; customerVisible: boolean; vendorAllowed: boolean }>
+      >("/admin/home/banners/placement-settings", {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      });
+    },
 
     // Bank Offers
     getBankOffers: async (params?: { isActive?: boolean | string }) => {
@@ -1472,6 +1487,22 @@ export const api = {
         banners: HomeBanner[];
       }>("/vendor/banners");
     },
+    getBannerEligibleTargets: async () => {
+      return request<{
+        vendorId: string;
+        storeName: string;
+        categories: Array<{ id: string; name: string; productCount: number }>;
+        products: Array<{
+          id: string;
+          title: string;
+          price: number;
+          categoryId: string;
+          categoryName: string;
+          image?: string;
+        }>;
+        allowedPlacements: Array<{ value: "HERO_CAROUSEL" | "EDITORIAL_STRIP" | "MODERN_REDEFINED"; label: string }>;
+      }>("/vendor/banners/eligible-targets");
+    },
     createBanner: async (data: {
       title: string;
       subtitle?: string;
@@ -1480,6 +1511,10 @@ export const api = {
       placement?: "HERO_CAROUSEL" | "EDITORIAL_STRIP" | "MODERN_REDEFINED";
       targetGender?: string;
       tag?: string;
+      actionType: "CATEGORY" | "PRODUCT";
+      categoryId?: string;
+      productId?: string;
+      actionValue?: string;
     }) => {
       return request<{
         success: boolean;
@@ -1495,6 +1530,79 @@ export const api = {
         `/vendor/banners/${encodeURIComponent(id)}`,
         { method: "DELETE" }
       );
+    },
+    getReviews: async (params: { search?: string; rating?: string } = {}) => {
+      const q = new URLSearchParams();
+      if (params.search) q.set("search", params.search);
+      if (params.rating && params.rating !== "ALL") q.set("rating", params.rating);
+      const qs = q.toString() ? `?${q.toString()}` : "";
+      return request<{
+        vendorId: string;
+        storeName: string;
+        metrics: {
+          total: number;
+          averageRating: number;
+          fiveStarCount: number;
+          fourStarCount: number;
+          threeStarCount: number;
+          lowStarCount: number;
+        };
+        reviews: Array<{
+          id: string;
+          customerName: string;
+          productId: string;
+          productName: string;
+          productImage?: string | null;
+          orderNumber?: string;
+          rating: number;
+          comment: string;
+          status: string;
+          verified: boolean;
+          date: string;
+        }>;
+      }>(`/vendor/reviews${qs}`);
+    },
+    getReports: async () => {
+      return request<{
+        vendorId: string;
+        storeName: string;
+        grossRevenue: number;
+        commissionClaimed: number;
+        netEarnings: number;
+        settledPayouts: number;
+        pendingBalance: number;
+        categoryCommissions: { categoryId: string; categoryName: string; commissionRate: number }[];
+        recentTransactions: Array<{
+          id: string;
+          orderId?: string | null;
+          entryType: string;
+          amount: number;
+          description?: string;
+          createdAt: string;
+        }>;
+        orderSummary: {
+          totalOrders: number;
+          deliveredCount: number;
+          cancelledCount: number;
+          returnedCount: number;
+          deliveredGmv: number;
+        };
+        recentOrders: Array<{
+          id: string;
+          orderNumber: string;
+          status: string;
+          totalAmount: number;
+          createdAt: string;
+        }>;
+      }>("/vendor/reports");
+    },
+    exportReportsCsv: async () => {
+      return request<{
+        vendorId: string;
+        storeName: string;
+        filename: string;
+        csv: string;
+      }>("/vendor/reports/export");
     },
   },
 };

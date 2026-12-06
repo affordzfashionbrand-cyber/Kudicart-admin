@@ -150,7 +150,7 @@ export default function AdminLayout({
       {/* Main Content Area — Offset dynamic to sidebar width on desktop */}
       <div
         className={cn(
-          "flex-1 flex flex-col min-h-screen transition-[padding] duration-200",
+          "flex-1 flex flex-col min-w-0 min-h-screen overflow-x-hidden transition-[padding] duration-200",
           isCollapsed ? "lg:pl-[72px]" : "lg:pl-[260px]"
         )}
       >

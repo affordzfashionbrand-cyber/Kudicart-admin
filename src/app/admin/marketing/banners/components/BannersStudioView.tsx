@@ -2,10 +2,11 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
-import { Plus, RefreshCw, Layers } from "lucide-react";
+import { Plus, RefreshCw, Layers, SlidersHorizontal } from "lucide-react";
 import { api } from "@/lib/api";
 import { BannerCard } from "./BannerCard";
 import { BannerModal } from "./BannerModal";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import type { BannerTargetApp, HomeBanner } from "@/types/marketing";
 
 interface BannersStudioViewProps {
@@ -34,6 +35,19 @@ export function BannersStudioView({ targetApp }: BannersStudioViewProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBanner, setEditingBanner] = useState<HomeBanner | null>(null);
 
+  // Customer Placement Settings
+  const [showPlacementSettings, setShowPlacementSettings] = useState(false);
+  const [placementSettings, setPlacementSettings] = useState<
+    Record<string, { label: string; customerVisible: boolean; vendorAllowed: boolean }>
+  >({
+    HERO_CAROUSEL: { label: "Home Hero Carousel", customerVisible: true, vendorAllowed: true },
+    EDITORIAL_STRIP: { label: "Editorial Strip", customerVisible: true, vendorAllowed: true },
+    MODERN_REDEFINED: { label: "Modern Redefined", customerVisible: true, vendorAllowed: false },
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  useBodyScrollLock(Boolean(rejectTarget));
+
   const fetchBanners = useCallback(async () => {
     try {
       setError(null);
@@ -49,7 +63,44 @@ export function BannersStudioView({ targetApp }: BannersStudioViewProps) {
 
   useEffect(() => {
     fetchBanners();
-  }, [fetchBanners]);
+    if (!isDriver && typeof api.marketing.getBannerPlacementSettings === "function") {
+      api.marketing
+        .getBannerPlacementSettings()
+        .then((cfg) => {
+          if (cfg && typeof cfg === "object") {
+            setPlacementSettings(cfg);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [fetchBanners, isDriver]);
+
+  const handleTogglePlacementSetting = async (
+    placementKey: string,
+    field: "customerVisible" | "vendorAllowed"
+  ) => {
+    const current = placementSettings[placementKey];
+    if (!current) return;
+    const nextCfg = {
+      ...placementSettings,
+      [placementKey]: {
+        ...current,
+        [field]: !current[field],
+      },
+    };
+    setPlacementSettings(nextCfg);
+    try {
+      setSavingSettings(true);
+      await api.marketing.updateBannerPlacementSettings({
+        [placementKey]: { [field]: !current[field] },
+      });
+    } catch (err: any) {
+      setPlacementSettings(placementSettings);
+      alert(`Failed to update placement setting: ${err?.message || "Unknown error"}`);
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -261,6 +312,65 @@ export function BannersStudioView({ targetApp }: BannersStudioViewProps) {
           <p className="text-2xl font-bold text-[#B45309] mt-1">{pendingCount}</p>
         </div>
       </div>
+
+      {/* Customer App Placement Visibility & Vendor Eligibility Settings */}
+      {!isDriver && (
+        <div className="rounded-xl border border-[#E4E0DB] bg-white p-4 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-[#E05A47]" />
+              <div>
+                <h3 className="text-xs font-semibold text-[#2C2B29]">
+                  Customer Banner Placement Settings
+                </h3>
+                <p className="text-[11px] text-[#6E6B65]">
+                  Control which banner slots render in the Customer App and which slots accept Vendor submissions.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPlacementSettings((prev) => !prev)}
+              className="text-xs font-semibold text-[#E05A47] hover:underline"
+            >
+              {showPlacementSettings ? "Hide Settings" : "Configure Slots"}
+            </button>
+          </div>
+
+          {showPlacementSettings && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-[#E4E0DB]">
+              {Object.entries(placementSettings).map(([key, cfg]) => (
+                <div
+                  key={key}
+                  className="rounded-lg border border-[#E4E0DB] bg-[#FAF9F6] p-3 space-y-2"
+                >
+                  <div className="text-xs font-semibold text-[#2C2B29]">{cfg.label || key}</div>
+                  <label className="flex items-center justify-between text-[11px] text-[#6E6B65] cursor-pointer">
+                    <span>Show in Customer App</span>
+                    <input
+                      type="checkbox"
+                      checked={cfg.customerVisible}
+                      disabled={savingSettings}
+                      onChange={() => handleTogglePlacementSetting(key, "customerVisible")}
+                      className="accent-[#E05A47]"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-[11px] text-[#6E6B65] cursor-pointer">
+                    <span>Allow Vendor Banners</span>
+                    <input
+                      type="checkbox"
+                      checked={cfg.vendorAllowed}
+                      disabled={savingSettings}
+                      onChange={() => handleTogglePlacementSetting(key, "vendorAllowed")}
+                      className="accent-[#E05A47]"
+                    />
+                  </label>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Approval Status Filter Bar */}
       <div className="flex flex-wrap items-center gap-2">

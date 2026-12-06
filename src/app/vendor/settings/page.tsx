@@ -14,6 +14,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { isValidTimeRange } from "@/lib/validation";
 
 const DAYS_OF_WEEK = [
   { id: "monday", label: "Monday" },
@@ -70,6 +71,11 @@ export default function VendorSettingsPage() {
 
   const saveHoursMutation = useMutation({
     mutationFn: async () => {
+      for (const [day, cfg] of Object.entries(schedule)) {
+        if (cfg?.isOpen && !isValidTimeRange(cfg.open, cfg.close)) {
+          throw new Error(`Closing time must be after opening time for ${day}.`);
+        }
+      }
       return api.vendorPortal.updateOperatingHours({
         operatingHours: schedule,
         autoScheduleEnabled: autoSchedule,

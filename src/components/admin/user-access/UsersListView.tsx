@@ -22,6 +22,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { api } from "@/lib/api";
+import { ADMIN_LIMITS, isValidEmail } from "@/lib/validation";
 
 export function UsersListView() {
   const [users, setUsers] = useState<AdminUserAccount[]>([]);
@@ -108,7 +109,22 @@ export function UsersListView() {
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim() || !newEmail.trim()) return;
+    if (!newName.trim() || newName.trim().length < 2) {
+      showToast("Full name must be at least 2 characters.", "error");
+      return;
+    }
+    if (newName.trim().length > ADMIN_LIMITS.NAME_MAX) {
+      showToast(`Full name cannot exceed ${ADMIN_LIMITS.NAME_MAX} characters.`, "error");
+      return;
+    }
+    if (!isValidEmail(newEmail)) {
+      showToast("Please enter a valid work email address.", "error");
+      return;
+    }
+    if (newPassword.trim() && newPassword.trim().length < ADMIN_LIMITS.ADMIN_PASSWORD_MIN) {
+      showToast(`Login password must be at least ${ADMIN_LIMITS.ADMIN_PASSWORD_MIN} characters.`, "error");
+      return;
+    }
     setSubmitting(true);
     try {
       const selectedRoleObj = roles.find((r) => r.name === newRole);

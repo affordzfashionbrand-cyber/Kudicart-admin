@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import {
   Star,
   Search,
   ChevronDown,
   X,
+  RefreshCw,
 } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { adminApi } from "@/lib/api";
 
 interface VendorReview {
   id: string;
@@ -20,9 +22,38 @@ interface VendorReview {
 }
 
 export default function VendorReviewsPage() {
-  const [reviews] = useState<VendorReview[]>([]);
+  const [reviews, setReviews] = useState<VendorReview[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [ratingFilter, setRatingFilter] = useState<string>("ALL");
+
+  const fetchReviews = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await adminApi.vendorPortal.getReviews();
+      setReviews(
+        (res?.reviews || []).map((r) => ({
+          id: r.id,
+          customerName: r.customerName,
+          productName: r.productName,
+          rating: r.rating,
+          date: r.date ? new Date(r.date).toLocaleDateString("en-IN") : "",
+          comment: r.comment,
+          verified: r.verified,
+        }))
+      );
+    } catch (err: any) {
+      setError(err?.message || "Failed to load customer reviews.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchReviews();
+  }, [fetchReviews]);
 
   const stats = useMemo(() => {
     const total = reviews.length;
@@ -172,17 +203,33 @@ export default function VendorReviewsPage() {
 
       {/* Review Cards Grid */}
       <div className="space-y-3">
-        {filteredReviews.length === 0 ? (
+        {loading ? (
+          <div className="bg-white rounded-[10px] border border-[#E4E0DB] p-8 text-center text-xs text-[#6B6667]">
+            <RefreshCw className="w-5 h-5 animate-spin text-[#FF5A1F] mx-auto mb-2" />
+            Loading boutique customer reviews...
+          </div>
+        ) : error ? (
+          <div className="bg-[#FEF2F2] rounded-[10px] border border-[#FECACA] p-6 text-center space-y-2">
+            <p className="text-xs font-medium text-[#B91C1C]">{error}</p>
+            <button
+              type="button"
+              onClick={() => void fetchReviews()}
+              className="h-8 px-3 rounded-[6px] bg-white border border-[#FECACA] text-xs font-medium text-[#B91C1C]"
+            >
+              Retry
+            </button>
+          </div>
+        ) : filteredReviews.length === 0 ? (
           <div className="bg-white rounded-[10px] border border-[#E4E0DB] p-8 text-center">
             <EmptyState
               title={
                 reviews.length === 0
-                  ? "Vendor review feed awaiting Wave 2 integration"
+                  ? "No customer reviews yet"
                   : "No customer reviews found"
               }
               description={
                 reviews.length === 0
-                  ? "Store-scoped review moderation and eligibility rules (O-010) will load from backend once Wave 2 vendor endpoints are wired."
+                  ? "Verified customer reviews for your boutique's products will appear here once customers rate delivered orders."
                   : "Try adjusting your search query or active rating filter."
               }
               actionLabel={reviews.length > 0 ? "Clear Filters" : undefined}

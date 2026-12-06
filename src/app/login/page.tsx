@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api, clearAuthToken, getPortalRole } from "@/lib/api";
+import { ADMIN_LIMITS, isValidEmail } from "@/lib/validation";
 import {
   sendFirebasePasswordReset,
   signInFirebaseWithEmailPassword,
@@ -75,8 +76,7 @@ export default function LoginPage() {
       setEmailError("Work email address is required.");
       return false;
     }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(trimmed)) {
+    if (!isValidEmail(trimmed)) {
       setEmailError("Please enter a valid work email address.");
       return false;
     }
@@ -85,8 +85,16 @@ export default function LoginPage() {
   };
 
   const validatePassword = (val: string): boolean => {
-    if (!val) {
+    if (!val || !val.trim()) {
       setPasswordError("Password is required.");
+      return false;
+    }
+    if (val.length < ADMIN_LIMITS.PASSWORD_MIN) {
+      setPasswordError("Password must be at least 6 characters.");
+      return false;
+    }
+    if (val.length > ADMIN_LIMITS.PASSWORD_MAX) {
+      setPasswordError("Password cannot exceed 128 characters.");
       return false;
     }
     if (val.length < 6) {

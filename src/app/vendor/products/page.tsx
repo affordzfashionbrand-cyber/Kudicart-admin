@@ -8,10 +8,13 @@ import {
   X,
   CheckCircle2,
   ChevronDown,
+  Upload,
 } from "lucide-react";
 import { formatINR } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { adminApi } from "@/lib/api";
+import { adminApi, api } from "@/lib/api";
+import { ADMIN_LIMITS, isValidHttpOrRelativeUrl } from "@/lib/validation";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
 interface VendorProduct {
   id: string;
@@ -34,22 +37,49 @@ export default function VendorProductsPage() {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // Add Product form state
+  const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
+  const [newTitle, setNewTitle] = useState("");
+  const [newCategoryId, setNewCategoryId] = useState("");
+  const [newBrand, setNewBrand] = useState("");
+  const [newPrice, setNewPrice] = useState("");
+  const [newOriginalPrice, setNewOriginalPrice] = useState("");
+  const [newStock, setNewStock] = useState("10");
+  const [newSizes, setNewSizes] = useState<string[]>(["S", "M", "L"]);
+  const [newDescription, setNewDescription] = useState("");
+  const [newImageUrl, setNewImageUrl] = useState("");
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [creatingProduct, setCreatingProduct] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  useBodyScrollLock(isAddOpen);
+
   const fetchProducts = async () => {
     setLoading(true);
     try {
       const res = await adminApi.vendorPortal.getProducts();
-      // Mapping API response to VendorProduct
-      setProducts(res.products.map((p: any) => ({
-        id: p.id,
-        name: p.title,
-        sku: p.sku,
-        category: p.category,
-        price: p.sellingPrice,
-        stock: p.stockQuantity,
-        stockStatus: p.stockStatus,
-        listingStatus: p.listingStatus === "ACTIVE" ? "ACTIVE" : "ARCHIVED",
-        sizes: p.specifications?.find((s: any) => s.label === "Size")?.value?.split(",") || [],
-      })));
+      const rows = Array.isArray(res?.products) ? res.products : [];
+      setProducts(
+        rows.map((p: any) => {
+          const stockQty = Number(p.stockQuantity ?? p.stock ?? 0);
+          const computedStockStatus: VendorProduct["stockStatus"] =
+            p.stockStatus ||
+            (stockQty <= 0 ? "OUT_OF_STOCK" : stockQty <= 5 ? "LOW_STOCK" : "IN_STOCK");
+          return {
+            id: p.id,
+            name: p.title || p.name || "Untitled Product",
+            sku: p.sku || p.id.slice(0, 8).toUpperCase(),
+            category: p.categoryName || p.category?.name || p.category || "Uncategorized",
+            price: Number(p.price ?? p.sellingPrice ?? 0),
+            stock: stockQty,
+            stockStatus: computedStockStatus,
+            listingStatus: p.listingStatus === "ACTIVE" ? "ACTIVE" : "ARCHIVED",
+            sizes: Array.isArray(p.sizes)
+              ? p.sizes
+              : p.specifications?.find((s: any) => s.label === "Size")?.value?.split(",") || [],
+          };
+        })
+      );
     } catch (error) {
       console.error("Failed to fetch products:", error);
       handleActionNotice("Failed to load products.");
@@ -60,15 +90,132 @@ export default function VendorProductsPage() {
 
   useEffect(() => {
     fetchProducts();
+    api.categories
+      .list({ limit: 100 })
+      .then((res: any) => {
+        const list = Array.isArray(res?.data) ? res.data : [];
+        setCategories(list.map((c: any) => ({ id: c.id, name: c.name })));
+      })
+      .catch(() => {});
   }, []);
+
+  const handleProductImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setFormError("Please select a valid image file (JPEG, PNG, or WebP).");
+      return;
+    }
+    try {
+      setUploadingImage(true);
+      setFormError(null);
+      const res = await adminApi.vendorPortal.uploadMedia(file);
+      if (res?.url) {
+        setNewImageUrl(res.url);
+      }
+    } catch (err: any) {
+      setFormError(err?.message || "Image upload failed.");
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const toggleSizeOption = (size: string) => {
+    setNewSizes((prev) =>
+      prev.includes(size) ? prev.filter((s) => s !== size) : [...prev, size]
+    );
+  };
+
+  const handleCreateProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    if (!newTitle.trim()) {
+      setFormError("Product title is required.");
+      return;
+    }
+    if (newTitle.trim().length > ADMIN_LIMITS.TITLE_MAX) {
+      setFormError(`Product title cannot exceed ${ADMIN_LIMITS.TITLE_MAX} characters.`);
+      return;
+    }
+    if (newDescription.trim().length > ADMIN_LIMITS.DESCRIPTION_MAX) {
+      setFormError(`Description cannot exceed ${ADMIN_LIMITS.DESCRIPTION_MAX} characters.`);
+      return;
+    }
+    if (!newCategoryId) {
+      setFormError("Please select a product category.");
+      return;
+    }
+    const priceNum = Number(newPrice);
+    const origPriceNum = newOriginalPrice.trim() ? Number(newOriginalPrice) : priceNum;
+    const stockNum = Number(newStock);
+    if (!Number.isFinite(priceNum) || priceNum <= 0) {
+      setFormError("Selling price must be greater than 0.");
+      return;
+    }
+    if (newOriginalPrice.trim() && (!Number.isFinite(origPriceNum) || origPriceNum < priceNum)) {
+      setFormError("Original MRP must be greater than or equal to the selling price.");
+      return;
+    }
+    if (!Number.isInteger(stockNum) || stockNum < 0) {
+      setFormError("Stock quantity must be a non-negative whole number.");
+      return;
+    }
+    if (newImageUrl.trim() && !isValidHttpOrRelativeUrl(newImageUrl)) {
+      setFormError("Product image must be a valid HTTP(S) URL or uploaded asset.");
+      return;
+    }
+
+    try {
+      setCreatingProduct(true);
+      await adminApi.vendorPortal.createProduct({
+        title: newTitle.trim(),
+        categoryId: newCategoryId,
+        brand: newBrand.trim() || undefined,
+        price: priceNum,
+        originalPrice: origPriceNum >= priceNum ? origPriceNum : priceNum,
+        stockQuantity: stockNum,
+        sizes: newSizes.length > 0 ? newSizes : ["Free Size"],
+        description: newDescription.trim(),
+        image: newImageUrl.trim() || undefined,
+      });
+      setNewTitle("");
+      setNewCategoryId("");
+      setNewBrand("");
+      setNewPrice("");
+      setNewOriginalPrice("");
+      setNewStock("10");
+      setNewSizes(["S", "M", "L"]);
+      setNewDescription("");
+      setNewImageUrl("");
+      setIsAddOpen(false);
+      handleActionNotice("Product added to your boutique store.");
+      await fetchProducts();
+    } catch (err: any) {
+      setFormError(err?.message || "Failed to create product.");
+    } finally {
+      setCreatingProduct(false);
+    }
+  };
+
+  const handleToggleListingStatus = async (product: VendorProduct) => {
+    const nextStatus = product.listingStatus === "ACTIVE" ? "ARCHIVED" : "ACTIVE";
+    try {
+      await adminApi.vendorPortal.updateProductStatus(product.id, nextStatus);
+      handleActionNotice(`Product marked as ${nextStatus.toLowerCase()}.`);
+      await fetchProducts();
+    } catch (err: any) {
+      handleActionNotice(err?.message || "Failed to update listing status.");
+    }
+  };
 
   const handleUpdateStock = async (id: string, currentStock: number) => {
     const newStock = prompt("Enter new stock quantity:", String(currentStock));
     if (newStock === null) return;
     
     const stockNumber = Number(newStock);
-    if (isNaN(stockNumber) || stockNumber < 0) {
-      handleActionNotice("Invalid stock quantity.");
+    if (!Number.isInteger(stockNumber) || stockNumber < 0) {
+      handleActionNotice("Invalid stock quantity. Must be a non-negative whole number.");
       return;
     }
 
@@ -318,12 +465,20 @@ export default function VendorProductsPage() {
                       )}
                     </td>
                     <td className="px-4 text-right whitespace-nowrap">
-                      <button
-                        onClick={() => handleUpdateStock(product.id, product.stock)}
-                        className="h-7 px-2.5 rounded-[6px] border border-[#E4E0DB] hover:bg-[#F7F7F5] text-xs font-medium text-[#111111] transition-colors"
-                      >
-                        Adjust Stock
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          onClick={() => handleUpdateStock(product.id, product.stock)}
+                          className="h-7 px-2.5 rounded-[6px] border border-[#E4E0DB] hover:bg-[#F7F7F5] text-xs font-medium text-[#111111] transition-colors"
+                        >
+                          Adjust Stock
+                        </button>
+                        <button
+                          onClick={() => handleToggleListingStatus(product)}
+                          className="h-7 px-2.5 rounded-[6px] border border-[#E4E0DB] hover:bg-[#F7F7F5] text-xs font-medium text-[#6B6667] transition-colors"
+                        >
+                          {product.listingStatus === "ACTIVE" ? "Archive" : "Activate"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -335,8 +490,11 @@ export default function VendorProductsPage() {
 
       {/* Add Product Modal */}
       {isAddOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-[12px] max-w-md w-full p-6 space-y-4 border border-[#E4E0DB] shadow-lg">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <form
+            onSubmit={handleCreateProduct}
+            className="bg-white rounded-[12px] max-w-lg w-full p-6 space-y-4 border border-[#E4E0DB] shadow-xl max-h-[90vh] overflow-y-auto"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-[#E4E0DB]">
               <div className="flex items-center gap-2">
                 <Package className="w-4 h-4 text-[#FF5A1F]" />
@@ -345,6 +503,7 @@ export default function VendorProductsPage() {
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setIsAddOpen(false)}
                 className="text-[#6B6667] hover:text-[#111111]"
               >
@@ -352,24 +511,184 @@ export default function VendorProductsPage() {
               </button>
             </div>
 
-            <div className="p-3.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-[8px] text-xs text-[#B45309] space-y-1.5">
-              <p className="font-medium">
-                Pending Wave 2 Catalog Integration &amp; O-004 Schema
-              </p>
-              <p className="text-[11px] leading-relaxed">
-                Vendor-scoped catalog creation requires Wave 2 vendor endpoints and finalized product attribute specifications (O-004).
-              </p>
+            {formError && (
+              <div className="p-2.5 rounded-[8px] bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] text-xs">
+                {formError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="sm:col-span-2">
+                <label className="block font-medium text-[#111111] mb-1">
+                  Product Title <span className="text-[#B91C1C]">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="e.g. Handloom Chanderi Silk Kurta Set"
+                  className="w-full h-9 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-[#111111] mb-1">
+                  Category <span className="text-[#B91C1C]">*</span>
+                </label>
+                <select
+                  required
+                  value={newCategoryId}
+                  onChange={(e) => setNewCategoryId(e.target.value)}
+                  className="w-full h-9 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
+                >
+                  <option value="">Select Category</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-medium text-[#111111] mb-1">
+                  Brand / Label
+                </label>
+                <input
+                  type="text"
+                  value={newBrand}
+                  onChange={(e) => setNewBrand(e.target.value)}
+                  placeholder="Defaults to your store name"
+                  className="w-full h-9 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-[#111111] mb-1">
+                  Selling Price (INR) <span className="text-[#B91C1C]">*</span>
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  step="0.01"
+                  value={newPrice}
+                  onChange={(e) => setNewPrice(e.target.value)}
+                  placeholder="e.g. 2499"
+                  className="w-full h-9 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-[#111111] mb-1">
+                  Original MRP (INR)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  step="0.01"
+                  value={newOriginalPrice}
+                  onChange={(e) => setNewOriginalPrice(e.target.value)}
+                  placeholder="e.g. 3299"
+                  className="w-full h-9 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-[#111111] mb-1">
+                  Stock Quantity <span className="text-[#B91C1C]">*</span>
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  value={newStock}
+                  onChange={(e) => setNewStock(e.target.value)}
+                  className="w-full h-9 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-[#111111] mb-1">
+                  Available Sizes
+                </label>
+                <div className="flex flex-wrap gap-1">
+                  {["XS", "S", "M", "L", "XL", "XXL", "Free Size"].map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => toggleSizeOption(sz)}
+                      className={`px-2 py-1 rounded-[6px] text-[11px] font-medium border transition-colors ${
+                        newSizes.includes(sz)
+                          ? "bg-[#111111] text-white border-[#111111]"
+                          : "bg-[#F7F7F5] text-[#6B6667] border-[#E4E0DB] hover:bg-[#F4F1EA]"
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block font-medium text-[#111111] mb-1">
+                  Product Image (Upload or URL)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newImageUrl}
+                    onChange={(e) => setNewImageUrl(e.target.value)}
+                    placeholder="https://... or upload image"
+                    className="flex-1 h-9 px-3 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
+                  />
+                  <label className="h-9 px-3 rounded-[8px] border border-[#E4E0DB] bg-[#F7F7F5] hover:bg-[#F4F1EA] text-xs font-medium text-[#111111] inline-flex items-center gap-1.5 cursor-pointer shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploadingImage ? "Uploading..." : "Upload"}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleProductImageUpload}
+                      disabled={uploadingImage}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block font-medium text-[#111111] mb-1">
+                  Description
+                </label>
+                <textarea
+                  rows={2}
+                  value={newDescription}
+                  onChange={(e) => setNewDescription(e.target.value)}
+                  placeholder="Fabric, fit, care instructions..."
+                  className="w-full p-2.5 bg-[#F7F7F5] border border-[#E4E0DB] rounded-[8px] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
+                />
+              </div>
             </div>
 
-            <div className="flex justify-end pt-2">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E4E0DB]">
               <button
+                type="button"
                 onClick={() => setIsAddOpen(false)}
-                className="px-4 py-2 bg-[#111111] text-white rounded-[8px] text-xs font-medium hover:bg-[#333333] transition-colors"
+                disabled={creatingProduct}
+                className="px-4 py-2 border border-[#E4E0DB] text-[#6B6667] rounded-[8px] text-xs font-medium hover:bg-[#F7F7F5] transition-colors"
               >
-                Acknowledge &amp; Close
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creatingProduct || uploadingImage}
+                className="px-4 py-2 bg-[#FF5A1F] text-white rounded-[8px] text-xs font-medium hover:bg-[#D94B17] transition-colors disabled:opacity-50"
+              >
+                {creatingProduct ? "Adding Product..." : "Add Product to Store"}
               </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
     </div>
