@@ -113,7 +113,7 @@ export default function AdminVendorDetailPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `kudicart_dossier_${vendor.vendorNumber.replace(/[^a-zA-Z0-9]/g, "")}.json`;
+    link.download = `affordz_dossier_${vendor.vendorNumber.replace(/[^a-zA-Z0-9]/g, "")}.json`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

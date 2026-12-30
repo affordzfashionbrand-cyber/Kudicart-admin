@@ -1,6 +1,6 @@
 /**
- * KudiCart Admin Production API Client
- * Centralized, typed HTTP client interfacing Kudicart-backend (/api/v1/admin/*)
+ * Affordz Admin Production API Client
+ * Centralized, typed HTTP client interfacing the Affordz backend (/api/v1/admin/*)
  */
 
 import type {

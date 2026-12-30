@@ -59,7 +59,7 @@ const config: Config = {
         "on-background": "#1a1c1b",
         "surface-variant": "#e2e3e1",
 
-        // KudiCart Brand Preserved Tokens
+        // Affordz Brand Preserved Tokens
         "brand-orange": "#FF5A1F",
         "brand-orange-dark": "#D94B17",
         "brand-orange-light": "#FFF0E8",

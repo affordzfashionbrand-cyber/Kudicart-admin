@@ -357,7 +357,7 @@ export default function VendorSettingsPage() {
                 </span>
               </h3>
               <p className="text-xs text-[#5B4038] leading-relaxed">
-                Customer personal details are redacted to protect consumer privacy. Delivery dispatch is assigned centrally by KudiCart Operations, and assigned rider details will appear directly in your order detail view.
+                Customer personal details are redacted to protect consumer privacy. Delivery dispatch is assigned centrally by Affordz Operations, and assigned rider details will appear directly in your order detail view.
               </p>
             </div>
           </div>

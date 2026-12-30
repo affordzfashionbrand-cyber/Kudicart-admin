@@ -239,7 +239,7 @@ export default function AdminProductsPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `kudicart_catalog_${new Date().toISOString().split("T")[0]}.csv`;
+    link.download = `affordz_catalog_${new Date().toISOString().split("T")[0]}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

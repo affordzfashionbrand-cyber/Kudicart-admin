@@ -1,5 +1,5 @@
 /**
- * Centralized field validation helpers and limits for Kudicart-admin.
+ * Centralized field validation helpers and limits for Affordz Admin.
  */
 
 export const ADMIN_LIMITS = {

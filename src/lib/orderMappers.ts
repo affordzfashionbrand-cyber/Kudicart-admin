@@ -306,7 +306,7 @@ export function calculateCanonicalOrderStats(
 
 export function exportOrdersListToCSV(
   orders: Order[],
-  filenamePrefix = "kudicart_orders"
+  filenamePrefix = "affordz_orders"
 ): boolean {
   if (!orders || orders.length === 0) {
     return false;

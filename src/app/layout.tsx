@@ -3,8 +3,14 @@ import "./globals.css";
 import { AppProviders } from "@/components/providers/AppProviders";
 
 export const metadata: Metadata = {
-  title: "KudiCart Ops — Central Operations & Vendor Portal",
+  title: "Affordz Ops — Central Operations & Vendor Portal",
   description: "Centralized marketplace governance for operations teams and scoped commerce tooling for certified partner boutiques.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico" },
+      { url: "/favicon.png", type: "image/png" },
+    ],
+  },
 };
 
 export default function RootLayout({

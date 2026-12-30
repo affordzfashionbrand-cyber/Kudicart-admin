@@ -402,7 +402,7 @@ export function BannerModal({
                       type="url"
                       value={actionValue || ""}
                       onChange={(e) => setActionValue(e.target.value)}
-                      placeholder="https://kudicart.com/driver-incentives"
+                      placeholder="https://affordz.com/driver-incentives"
                       className="w-full rounded-lg border border-[#D5D0C7] bg-white px-3 py-2 text-xs text-[#2C2B29] focus:border-[#E05A47] focus:outline-none"
                     />
                   )}

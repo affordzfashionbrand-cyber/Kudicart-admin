@@ -215,23 +215,22 @@ export default function LoginPage() {
   return (
     <main className="min-h-screen w-full flex flex-col lg:flex-row bg-[#F7F7F5] selection:bg-[#FFF0E8] selection:text-[#D94B17]">
       {/* ========================================================================= */}
-      {/* LEFT PANEL: KudiCart Brand Identity & Purpose                             */}
+      {/* LEFT PANEL: Affordz Brand Identity & Purpose                              */}
       {/* ========================================================================= */}
       <section className="w-full lg:w-[48%] xl:w-[46%] bg-[#F4F1EA] px-6 py-10 sm:px-10 sm:py-14 lg:px-16 lg:py-20 flex flex-col justify-center">
         <div className="w-full max-w-[440px] mx-auto lg:mx-0 space-y-6 sm:space-y-8">
           {/* Brand Wordmark & Emblem */}
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-[8px] bg-white border border-[#E4E0DB] flex items-center justify-center">
-              <span
-                className="material-symbols-outlined text-[#FF5A1F] text-[20px]"
-                aria-hidden="true"
-              >
-                inventory_2
-              </span>
+            <div className="w-11 h-11 rounded-[10px] bg-white border border-[#E4E0DB] flex items-center justify-center p-1.5 shadow-xs">
+              <img
+                src="/affordz-logo.png"
+                alt="Affordz logo"
+                className="w-full h-full object-contain"
+              />
             </div>
             <div className="flex items-baseline tracking-tight">
               <span className="font-serif text-[28px] text-[#111111] font-bold tracking-tight">
-                KudiCart
+                Affordz
               </span>
               <span
                 className="inline-block w-2.5 h-2.5 rounded-full bg-[#FF5A1F] ml-1.5 transform -translate-y-0.5"
@@ -243,7 +242,7 @@ export default function LoginPage() {
           {/* Heading & Supporting Text */}
           <div className="space-y-3">
             <h1 className="text-[28px] sm:text-[32px] lg:text-[34px] font-semibold text-[#111111] tracking-tight leading-[1.3]">
-              Marketplace Operations for KudiCart
+              Marketplace Operations for Affordz
             </h1>
             <p className="text-[14px] sm:text-[15px] text-[#6B6667] leading-[1.55]">
               Manage orders, vendors, products, and marketplace activity in one place.

@@ -119,7 +119,7 @@ export default function AdminReportsPage() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `kudicart_${category.toLowerCase()}_${period.toLowerCase()}_${new Date()
+      link.download = `affordz_${category.toLowerCase()}_${period.toLowerCase()}_${new Date()
         .toISOString()
         .split("T")[0]}.csv`;
       link.click();

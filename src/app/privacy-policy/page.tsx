@@ -15,6 +15,11 @@ export default function PrivacyPolicyPage() {
       <header className="border-b border-[#E4E0DB] bg-white">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
           <div className="flex items-center gap-2.5">
+            <img
+              src="/affordz-logo.png"
+              alt="Affordz"
+              className="h-6 w-6 object-contain"
+            />
             <span className="font-serif text-2xl font-bold tracking-tight text-[#111111]">
               Affordz
             </span>
@@ -47,7 +52,7 @@ export default function PrivacyPolicyPage() {
         <article className="rounded-[14px] border border-[#E4E0DB] bg-white p-6 shadow-xs sm:p-10">
           <div className="border-b border-[#E4E0DB] pb-6">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#D94B17]">
-              Affordz Marketplace (KudiCart)
+              Affordz Marketplace
             </p>
             <h1 className="mt-2 font-serif text-3xl font-bold tracking-tight text-[#111111] sm:text-4xl">
               Privacy Policy

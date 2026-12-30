@@ -125,7 +125,7 @@ export default function AdminProductDetailPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `kudicart_product_${product.sku}.json`;
+    a.download = `affordz_product_${product.sku}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

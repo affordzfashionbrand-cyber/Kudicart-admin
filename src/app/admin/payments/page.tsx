@@ -174,7 +174,7 @@ export default function AdminPaymentsPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `kudicart_payments_export_${new Date().toISOString().split("T")[0]}.csv`;
+    link.download = `affordz_payments_export_${new Date().toISOString().split("T")[0]}.csv`;
     link.click();
     showToast(`Exported ${filteredPayments.length} payment records.`);
   };

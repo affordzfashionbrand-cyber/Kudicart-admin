@@ -320,7 +320,7 @@ function AdminMarketplaceOrdersContent() {
 
   // Real CSV Export
   const handleExportCSV = () => {
-    const success = exportOrdersListToCSV(filteredOrders, "kudicart_marketplace_orders");
+    const success = exportOrdersListToCSV(filteredOrders, "affordz_marketplace_orders");
     if (success) {
       showToast(`Exported ${filteredOrders.length} orders to CSV successfully.`);
     } else {

@@ -135,14 +135,16 @@ export function VendorSidebar({
                 onBlur={() => setIsHoveringBrand(false)}
                 aria-label="Expand sidebar"
                 title="Expand sidebar"
-                className="relative w-8 h-8 rounded-[8px] bg-[#FF5A1F] hover:bg-[#D94B17] text-white flex items-center justify-center shadow-2xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5A1F]"
+                className="relative w-8 h-8 rounded-[8px] bg-white border border-[#E4E0DB] hover:border-[#FF5A1F] text-[#111111] flex items-center justify-center shadow-2xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5A1F] p-1"
               >
                 {isHoveringBrand ? (
-                  <ChevronRight className="w-4 h-4" />
+                  <ChevronRight className="w-4 h-4 text-[#FF5A1F]" />
                 ) : (
-                  <span className="font-bold text-sm select-none leading-none">
-                    K
-                  </span>
+                  <img
+                    src="/affordz-logo.png"
+                    alt="Affordz"
+                    className="w-full h-full object-contain select-none"
+                  />
                 )}
 
                 {isHoveringBrand && (
@@ -159,14 +161,18 @@ export function VendorSidebar({
                 <Link
                   href="/vendor/dashboard"
                   className="flex items-center gap-2.5 min-w-0 rounded-[6px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#FF5A1F]"
-                  title="KudiCart Ops — Vendor Workspace"
+                  title="Affordz Ops — Vendor Workspace"
                 >
-                  <div className="w-8 h-8 rounded-[8px] bg-[#FF5A1F] text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-2xs">
-                    K
+                  <div className="w-8 h-8 rounded-[8px] bg-white border border-[#E4E0DB] flex items-center justify-center p-1 shrink-0 shadow-2xs">
+                    <img
+                      src="/affordz-logo.png"
+                      alt="Affordz"
+                      className="w-full h-full object-contain"
+                    />
                   </div>
                   <div className="flex flex-col min-w-0">
                     <span className="text-[15px] font-bold text-[#111111] tracking-tight leading-none truncate">
-                      KudiCart Ops
+                      Affordz Ops
                     </span>
                     <span className="text-[10px] font-medium text-[#6B6667] uppercase tracking-wider mt-1 truncate">
                       Vendor Workspace

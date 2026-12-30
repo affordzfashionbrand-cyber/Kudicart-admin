@@ -1,5 +1,5 @@
 # ==========================================
-# KudiCart Admin & Vendor Web Production Dockerfile
+# Affordz Admin & Vendor Web Production Dockerfile
 # Satisfies Go-Live Checklist Item 1, 4 & Vercel / AWS Hosting (D-025)
 # ==========================================
 

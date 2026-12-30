@@ -221,7 +221,7 @@ export function OnboardVendorModal({
         setCreatedCredentials({
           email: res.credentials?.email || payload.email,
           temporaryPassword: res.credentials?.temporaryPassword || "Generated & Emailed",
-          loginUrl: res.credentials?.loginUrl || "https://admin.kudicart.com/login",
+          loginUrl: res.credentials?.loginUrl || "https://admin.affordz.com/login",
           storeName: payload.storeName,
         });
         onSuccess(res.message || `Vendor ${payload.storeName} onboarded successfully!`);

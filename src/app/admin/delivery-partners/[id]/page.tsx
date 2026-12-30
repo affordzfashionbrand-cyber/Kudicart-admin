@@ -515,7 +515,7 @@ function normalizePartnerDetail(raw: any): DeliveryPartnerDetail {
         } else if (action === "DRIVER_REGISTERED") {
           title = "Partner Registered";
           type = "primary";
-          description = "Driver registered via Kudicart mobile app.";
+          description = "Driver registered via Affordz mobile app.";
         } else if (action === "DRIVER_STATUS_UPDATED") {
           title = "Status Changed";
           type = "neutral";

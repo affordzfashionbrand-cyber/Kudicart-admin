@@ -121,21 +121,23 @@ export function AdminSidebar({
               onBlur={() => setIsHoveringBrand(false)}
               aria-label="Expand sidebar"
               title="Expand sidebar"
-              className="relative w-8 h-8 rounded-[8px] bg-[#FF5A1F] hover:bg-[#D94B17] text-white flex items-center justify-center shadow-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5A1F]"
+              className="relative w-8 h-8 rounded-[8px] bg-white border border-[#E4E0DB] hover:border-[#FF5A1F] text-[#111111] flex items-center justify-center shadow-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5A1F] p-1"
             >
               {isHoveringBrand ? (
                 /* On Hover: menu_open in opposite direction */
                 <span
-                  className="material-symbols-outlined text-[18px] scale-x-[-1]"
+                  className="material-symbols-outlined text-[18px] text-[#FF5A1F] scale-x-[-1]"
                   aria-hidden="true"
                 >
                   menu_open
                 </span>
               ) : (
-                /* Default: White bold "K" only */
-                <span className="font-bold text-sm select-none leading-none">
-                  K
-                </span>
+                /* Default: Affordz logo mark */
+                <img
+                  src="/affordz-logo.png"
+                  alt="Affordz"
+                  className="w-full h-full object-contain select-none"
+                />
               )}
 
               {/* Accessible hover tooltip */}
@@ -154,14 +156,18 @@ export function AdminSidebar({
               <Link
                 href="/admin/dashboard"
                 className="flex items-center gap-2.5 min-w-0 rounded-[6px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#FF5A1F]"
-                title="KudiCart Ops — Central Operations"
+                title="Affordz Ops — Central Operations"
               >
-                <div className="w-8 h-8 rounded-[8px] bg-[#FF5A1F] text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-xs">
-                  K
+                <div className="w-8 h-8 rounded-[8px] bg-white border border-[#E4E0DB] flex items-center justify-center p-1 shrink-0 shadow-xs">
+                  <img
+                    src="/affordz-logo.png"
+                    alt="Affordz"
+                    className="w-full h-full object-contain"
+                  />
                 </div>
                 <div className="min-w-0">
                   <div className="text-[13px] font-medium text-[#111111] leading-tight tracking-tight truncate">
-                    KudiCart Ops
+                    Affordz Ops
                   </div>
                   <div className="text-[11px] font-normal text-[#6B6667] leading-tight truncate">
                     Central Operations

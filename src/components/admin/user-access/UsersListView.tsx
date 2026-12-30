@@ -614,7 +614,7 @@ export function UsersListView() {
                   required
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
-                  placeholder="e.g. ops.lead@kudicart.com"
+                  placeholder="e.g. ops.lead@affordz.com"
                   className="w-full h-[38px] px-3 rounded-[8px] bg-[#F7F7F5] border border-[#E4E0DB] text-[#111111] focus:bg-white focus:outline-none focus:border-[#FF5A1F]"
                 />
               </div>
