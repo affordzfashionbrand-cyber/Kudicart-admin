@@ -702,19 +702,6 @@ export default function AdminOrderDetailPage() {
                     <button
                       type="button"
                       disabled={actionBusy}
-                      onClick={() =>
-                        void runAdminAction(
-                          () => api.orders.retryAssignment(order.id),
-                          "Retried automatic partner assignment."
-                        )
-                      }
-                      className="flex-1 h-9 border border-[#E4E0DB] bg-white text-[#111111] rounded-[8px] text-xs font-medium hover:bg-[#F7F7F5] transition-colors"
-                    >
-                      Retry Auto-Assign
-                    </button>
-                    <button
-                      type="button"
-                      disabled={actionBusy}
                       onClick={() => setIsDrawerOpen(true)}
                       className="flex-1 h-9 bg-[#FF5A1F] text-white rounded-[8px] text-xs font-medium flex items-center justify-center gap-1.5 hover:bg-[#D94B17] transition-colors shadow-xs"
                     >
@@ -725,7 +712,7 @@ export default function AdminOrderDetailPage() {
                 </>
               ) : (
                 <p className="text-xs text-[#6B6667] leading-relaxed">
-                  Accept the order to automatically dispatch an available delivery partner or assign manually once accepted.
+                  Accept the order and assign a delivery partner manually.
                 </p>
               )}
             </div>

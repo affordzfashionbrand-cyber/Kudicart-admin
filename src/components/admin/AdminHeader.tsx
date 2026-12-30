@@ -36,7 +36,10 @@ interface BreadcrumbItem {
   label: string;
   href: string;
   isCurrent: boolean;
+  isLinkable: boolean;
 }
+
+const NON_ROUTABLE_PATHS = new Set(["/admin/marketing"]);
 
 function getBreadcrumbs(pathname: string): BreadcrumbItem[] {
   if (!pathname || pathname === "/admin" || pathname === "/admin/dashboard") {
@@ -65,6 +68,7 @@ function getBreadcrumbs(pathname: string): BreadcrumbItem[] {
       label,
       href: currentPath,
       isCurrent,
+      isLinkable: !isCurrent && !NON_ROUTABLE_PATHS.has(currentPath),
     });
   });
 
@@ -203,10 +207,12 @@ export function AdminHeader({
                 {idx > 0 && <span className="text-[#D0CBC4] select-none text-[11px]">/</span>}
                 {crumb.isCurrent ? (
                   <span className="font-semibold text-[#111111] truncate">{crumb.label}</span>
-                ) : (
+                ) : crumb.isLinkable ? (
                   <Link href={crumb.href} className="hover:text-[#111111] transition-colors truncate">
                     {crumb.label}
                   </Link>
+                ) : (
+                  <span className="truncate">{crumb.label}</span>
                 )}
               </React.Fragment>
             ))}

@@ -1,5 +1,7 @@
 "use client";
 
+import { getInitials } from "@/lib/utils";
+
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -198,11 +200,7 @@ export default function AdminVendorsPage() {
     URL.revokeObjectURL(url);
   };
 
-  const getInitials = (name: string) => {
-    const parts = name.trim().split(" ");
-    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-    return name.slice(0, 2).toUpperCase();
-  };
+  const getVendorInitials = (name?: string | null) => getInitials(name, "V");
 
   return (
     <div className="w-full max-w-[1400px] mx-auto box-border min-w-0 px-4 sm:px-5 lg:px-6 pt-3.5 sm:pt-4 pb-8 space-y-4">
@@ -432,7 +430,7 @@ export default function AdminVendorsPage() {
                             href={`/admin/vendors/${vendor.id}`}
                             className="w-7 h-7 rounded-[6px] bg-[#F4F1EA] border border-[#E4E0DB] flex items-center justify-center font-semibold text-xs text-[#111111] shrink-0 hover:border-[#FF5A1F] transition-colors"
                           >
-                            {getInitials(vendor.storeName)}
+                            {getVendorInitials(vendor.storeName)}
                           </Link>
                           <div>
                             <Link

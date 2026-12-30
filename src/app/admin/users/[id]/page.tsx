@@ -1,5 +1,7 @@
 "use client";
 
+import { getInitials } from "@/lib/utils";
+
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -75,12 +77,6 @@ export default function AdminCustomerDetailPage() {
       setToastMessage(err?.message || "Failed to update customer status.");
     }
     setTimeout(() => setToastMessage(null), 4000);
-  };
-
-  const getInitials = (name: string) => {
-    const parts = name.trim().split(" ");
-    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-    return name.slice(0, 2).toUpperCase();
   };
 
   if (isLoading) {

@@ -8,7 +8,7 @@ import { CustomSelect } from "@/components/ui/CustomSelect";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { CustomerUser } from "@/types/users";
 
-import { cn } from "@/lib/utils";
+import { cn, getInitials } from "@/lib/utils";
 import { api } from "@/lib/api";
 
 export default function AdminUsersPage() {
@@ -133,12 +133,6 @@ export default function AdminUsersPage() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-  };
-
-  const getInitials = (name: string) => {
-    const parts = name.trim().split(" ");
-    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-    return name.slice(0, 2).toUpperCase();
   };
 
   return (

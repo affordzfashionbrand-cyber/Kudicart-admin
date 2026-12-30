@@ -87,21 +87,6 @@ export default function AdminAssignmentsPage() {
     setIsDrawerOpen(true);
   };
 
-  const handleRetryAutoAssign = async (orderId: string) => {
-    try {
-      const res = await api.orders.retryAssignment(orderId);
-      if (res.success) {
-        showToast("Delivery partner automatically assigned.");
-      } else {
-        showToast("Still no eligible online delivery partner available.");
-      }
-      await queryClient.invalidateQueries({ queryKey: ["admin-assignments"] });
-      await queryClient.invalidateQueries({ queryKey: ["admin-orders"] });
-    } catch (err: any) {
-      showToast(err?.message || "Retry auto-assignment failed.");
-    }
-  };
-
   const handleConfirmAssignment = async (orderId: string, driver: DeliveryPartner) => {
     try {
       await api.assignments.assign(orderId, driver.id);
@@ -309,15 +294,6 @@ export default function AdminAssignmentsPage() {
                       </td>
                       <td className="px-4 sm:px-5 py-0 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
-                          {needsPartner && (
-                            <button
-                              type="button"
-                              onClick={() => void handleRetryAutoAssign(order.id)}
-                              className="h-7 px-2.5 rounded-[6px] border border-[#E4E0DB] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#111111] transition-colors"
-                            >
-                              Retry Auto
-                            </button>
-                          )}
                           {needsPartner ? (
                             <button
                               type="button"

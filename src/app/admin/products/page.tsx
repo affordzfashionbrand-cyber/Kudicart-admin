@@ -111,26 +111,39 @@ export default function AdminProductsPage() {
     loadData();
   }, [loadData]);
 
-  const handleUpdateStock = async (id: string, currentStock: number) => {
-    const newStock = prompt("Enter new stock quantity:", String(currentStock));
-    if (newStock === null) return;
-    
-    const stockNumber = Number(newStock);
-    if (isNaN(stockNumber) || stockNumber < 0) {
+  const [stockModal, setStockModal] = useState<{
+    id: string;
+    value: string;
+    submitting: boolean;
+  } | null>(null);
+
+  const handleUpdateStock = (id: string, currentStock: number) => {
+    setStockModal({ id, value: String(currentStock), submitting: false });
+  };
+
+  const handleSubmitStockUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!stockModal) return;
+
+    const stockNumber = Number(stockModal.value);
+    if (stockModal.value.trim() === "" || isNaN(stockNumber) || stockNumber < 0) {
       setToastMessage("Invalid stock quantity.");
       setTimeout(() => setToastMessage(null), 3000);
       return;
     }
 
+    setStockModal((prev) => (prev ? { ...prev, submitting: true } : null));
     try {
-      await adminApi.products.updateStock(id, stockNumber);
+      await adminApi.products.updateStock(stockModal.id, stockNumber);
       setToastMessage("Stock updated successfully.");
       setTimeout(() => setToastMessage(null), 3000);
+      setStockModal(null);
       loadData();
     } catch (error) {
       console.error("Failed to update stock:", error);
       setToastMessage("Failed to update stock.");
       setTimeout(() => setToastMessage(null), 3000);
+      setStockModal((prev) => (prev ? { ...prev, submitting: false } : null));
     }
   };
 
@@ -496,13 +509,19 @@ export default function AdminProductsPage() {
                       <div className="flex items-center gap-2.5">
                         <Link
                           href={`/admin/products/${product.id}`}
-                          className="w-8 h-8 rounded-[6px] overflow-hidden border border-[#E4E0DB] shrink-0 bg-[#F4F1EA]"
+                          className="w-8 h-8 rounded-[6px] overflow-hidden border border-[#E4E0DB] shrink-0 bg-[#F4F1EA] flex items-center justify-center"
                         >
-                          <img
-                            src={product.primaryImageUrl}
-                            alt={product.title}
-                            className="w-full h-full object-cover"
-                          />
+                          {product.primaryImageUrl ? (
+                            <img
+                              src={product.primaryImageUrl}
+                              alt={product.title}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span className="material-symbols-outlined text-[16px] text-[#A09C94]">
+                              inventory_2
+                            </span>
+                          )}
                         </Link>
                         <div className="min-w-0">
                           <Link
@@ -636,6 +655,55 @@ export default function AdminProductsPage() {
           </div>
         </div>
       </div>
+
+      {stockModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={(e) => void handleSubmitStockUpdate(e)}
+            className="w-full max-w-sm rounded-[10px] border border-[#E4E0DB] bg-white p-5 shadow-xl space-y-4"
+          >
+            <div>
+              <h2 className="text-sm font-semibold text-[#111111]">Update Stock Quantity</h2>
+              <p className="text-xs text-[#6B6667] mt-1">
+                Enter the new available stock count for this product.
+              </p>
+            </div>
+            <div>
+              <label htmlFor="stock-quantity-input" className="block text-xs font-medium text-[#111111] mb-1">
+                Stock Quantity
+              </label>
+              <input
+                id="stock-quantity-input"
+                type="number"
+                min={0}
+                value={stockModal.value}
+                onChange={(e) =>
+                  setStockModal((prev) => (prev ? { ...prev, value: e.target.value } : null))
+                }
+                className="w-full h-9 px-3 rounded-[6px] border border-[#E4E0DB] text-xs text-[#111111] focus:outline-none focus:border-[#FF5A1F]"
+                autoFocus
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setStockModal(null)}
+                disabled={stockModal.submitting}
+                className="px-3 py-1.5 rounded-[6px] border border-[#E4E0DB] bg-white text-xs font-medium text-[#6B6667] hover:bg-[#F7F7F5]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={stockModal.submitting}
+                className="px-3 py-1.5 rounded-[6px] bg-[#FF5A1F] hover:bg-[#D94B17] text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {stockModal.submitting ? "Updating..." : "Save Stock"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

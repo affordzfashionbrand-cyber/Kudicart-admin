@@ -2,26 +2,97 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Crosshair, Loader2, LocateFixed, MapPin, Search } from "lucide-react";
-import "leaflet/dist/leaflet.css";
 import type { DarkStoreHub } from "@/types/products";
 
-type GeocodeCandidate = {
-  place_id: number;
-  display_name: string;
-  lat: string;
-  lon: string;
-  address?: {
-    suburb?: string;
-    neighbourhood?: string;
-    city_district?: string;
-    city?: string;
-    town?: string;
-    village?: string;
-    road?: string;
-    house_number?: string;
-    postcode?: string;
-    state?: string;
+interface GoogleLatLngLiteral {
+  lat: number;
+  lng: number;
+}
+
+interface GoogleAddressComponent {
+  long_name: string;
+  short_name: string;
+  types: string[];
+}
+
+interface GoogleGeocodeResult {
+  place_id?: string;
+  formatted_address?: string;
+  geometry?: {
+    location?: {
+      lat: () => number;
+      lng: () => number;
+    } | GoogleLatLngLiteral;
   };
+  address_components?: GoogleAddressComponent[];
+}
+
+interface GoogleMapsEventListener {
+  remove: () => void;
+}
+
+interface GoogleMapInstance {
+  setCenter: (center: GoogleLatLngLiteral) => void;
+  panTo: (center: GoogleLatLngLiteral) => void;
+  setZoom: (zoom: number) => void;
+  getZoom: () => number | undefined;
+  fitBounds: (bounds: GoogleLatLngBoundsInstance, padding?: number) => void;
+  addListener: (eventName: string, handler: (ev: { latLng?: { lat: () => number; lng: () => number } }) => void) => GoogleMapsEventListener;
+}
+
+interface GoogleMarkerInstance {
+  setMap: (map: GoogleMapInstance | null) => void;
+  setPosition: (pos: GoogleLatLngLiteral) => void;
+  getPosition: () => { lat: () => number; lng: () => number } | null;
+  addListener: (eventName: string, handler: () => void) => GoogleMapsEventListener;
+}
+
+interface GoogleCircleInstance {
+  setMap: (map: GoogleMapInstance | null) => void;
+}
+
+interface GoogleInfoWindowInstance {
+  setContent: (content: string | HTMLElement) => void;
+  open: (options: { anchor?: GoogleMarkerInstance; map: GoogleMapInstance }) => void;
+  close: () => void;
+}
+
+interface GoogleLatLngBoundsInstance {
+  extend: (point: GoogleLatLngLiteral) => void;
+}
+
+interface GoogleMapsNamespace {
+  Map: new (el: HTMLElement, opts: Record<string, unknown>) => GoogleMapInstance;
+  Marker: new (opts: Record<string, unknown>) => GoogleMarkerInstance;
+  Circle: new (opts: Record<string, unknown>) => GoogleCircleInstance;
+  InfoWindow: new () => GoogleInfoWindowInstance;
+  LatLngBounds: new () => GoogleLatLngBoundsInstance;
+  Geocoder: new () => {
+    geocode: (
+      request: { address?: string; location?: GoogleLatLngLiteral },
+      callback: (results: GoogleGeocodeResult[] | null, status: string) => void
+    ) => void;
+  };
+  event: {
+    clearInstanceListeners: (instance: unknown) => void;
+  };
+}
+
+declare global {
+  interface Window {
+    google?: {
+      maps?: GoogleMapsNamespace;
+    };
+  }
+}
+
+type GeocodeCandidate = {
+  place_id: string;
+  display_name: string;
+  lat: number;
+  lng: number;
+  locality?: string;
+  address?: string;
 };
 
 interface HubMapOverviewProps {
@@ -46,29 +117,95 @@ interface HubMapPickerModeProps {
 
 export type HubMapPickerProps = HubMapOverviewProps | HubMapPickerModeProps;
 
-const DEFAULT_INDIA_CENTER: [number, number] = [20.5937, 78.9629];
+const GOOGLE_MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() || "";
+const DEFAULT_INDIA_CENTER: GoogleLatLngLiteral = { lat: 20.5937, lng: 78.9629 };
 const DEFAULT_CITY_ZOOM = 14;
 const isJsdomEnv =
   typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent || "");
 
-function extractLocalityAndAddress(
-  item: Pick<GeocodeCandidate, "display_name" | "address">
-): { locality?: string; address?: string } {
-  const addr = item.address;
-  const locality =
-    addr?.suburb ||
-    addr?.neighbourhood ||
-    addr?.city_district ||
-    addr?.town ||
-    addr?.city ||
-    addr?.village ||
-    undefined;
+let googleMapsLoaderPromise: Promise<GoogleMapsNamespace> | null = null;
 
-  const streetParts = [addr?.house_number, addr?.road, locality, addr?.city, addr?.postcode].filter(
-    Boolean
-  );
-  const address = streetParts.length > 0 ? streetParts.join(", ") : item.display_name;
+function loadGoogleMapsScript(apiKey: string): Promise<GoogleMapsNamespace> {
+  if (typeof window === "undefined") {
+    return Promise.reject(new Error("Google Maps can only load in a browser."));
+  }
+  if (window.google?.maps) {
+    return Promise.resolve(window.google.maps);
+  }
+  if (!apiKey) {
+    return Promise.reject(new Error("Missing NEXT_PUBLIC_GOOGLE_MAPS_API_KEY."));
+  }
+  if (googleMapsLoaderPromise) {
+    return googleMapsLoaderPromise;
+  }
+
+  googleMapsLoaderPromise = new Promise<GoogleMapsNamespace>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[data-kudicart-google-maps="true"]'
+    );
+    if (existing) {
+      existing.addEventListener("load", () => {
+        if (window.google?.maps) resolve(window.google.maps);
+        else reject(new Error("Google Maps failed to initialize."));
+      });
+      existing.addEventListener("error", () => {
+        googleMapsLoaderPromise = null;
+        reject(new Error("Failed to load Google Maps script."));
+      });
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly`;
+    script.async = true;
+    script.defer = true;
+    script.dataset.kudicartGoogleMaps = "true";
+    script.onload = () => {
+      if (window.google?.maps) {
+        resolve(window.google.maps);
+      } else {
+        googleMapsLoaderPromise = null;
+        reject(new Error("Google Maps loaded without window.google.maps."));
+      }
+    };
+    script.onerror = () => {
+      googleMapsLoaderPromise = null;
+      reject(new Error("Failed to load Google Maps script."));
+    };
+    document.head.appendChild(script);
+  });
+
+  return googleMapsLoaderPromise;
+}
+
+function extractLocalityAndAddressFromGoogle(result: GoogleGeocodeResult): {
+  locality?: string;
+  address?: string;
+} {
+  const components = result.address_components || [];
+  const findType = (types: string[]) =>
+    components.find((c) => types.some((t) => c.types.includes(t)))?.long_name;
+
+  const locality =
+    findType(["sublocality_level_1", "sublocality", "neighborhood", "locality", "administrative_area_level_2"]) ||
+    undefined;
+  const address = result.formatted_address || locality;
   return { locality, address };
+}
+
+function readLocationLiteral(
+  location?: { lat: () => number; lng: () => number } | GoogleLatLngLiteral
+): GoogleLatLngLiteral | null {
+  if (!location) return null;
+  if (typeof (location as { lat: unknown }).lat === "function") {
+    const fnLoc = location as { lat: () => number; lng: () => number };
+    return { lat: fnLoc.lat(), lng: fnLoc.lng() };
+  }
+  const lit = location as GoogleLatLngLiteral;
+  if (Number.isFinite(lit.lat) && Number.isFinite(lit.lng)) {
+    return { lat: lit.lat, lng: lit.lng };
+  }
+  return null;
 }
 
 function escapeHtml(value: string): string {
@@ -80,37 +217,14 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function createPinHtml(color: string, pulse = false, label?: string): string {
-  return `
-    <div style="position:relative;display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
-      ${
-        label
-          ? `<div style="margin-bottom:3px;padding:2px 6px;border-radius:4px;background:#111111;color:#FFFFFF;font-size:10px;font-weight:600;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.22);">${escapeHtml(
-              label
-            )}</div>`
-          : ""
-      }
-      <div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;">
-        ${
-          pulse
-            ? `<span style="position:absolute;inset:-4px;border-radius:9999px;background:${color};opacity:0.25;"></span>`
-            : ""
-        }
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="${color}" stroke="#FFFFFF" stroke-width="2" style="filter:drop-shadow(0 2px 4px rgba(0,0,0,0.3));">
-          <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
-          <circle cx="12" cy="9" r="2.75" fill="#FFFFFF" stroke="none"/>
-        </svg>
-      </div>
-    </div>
-  `;
-}
-
 export function HubMapPicker(props: HubMapPickerProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapInstanceRef = useRef<import("leaflet").Map | null>(null);
-  const leafletRef = useRef<typeof import("leaflet") | null>(null);
-  const layerGroupRef = useRef<import("leaflet").LayerGroup | null>(null);
-  const pickerMarkerRef = useRef<import("leaflet").Marker | null>(null);
+  const mapInstanceRef = useRef<GoogleMapInstance | null>(null);
+  const gmapsRef = useRef<GoogleMapsNamespace | null>(null);
+  const overviewMarkersRef = useRef<GoogleMarkerInstance[]>([]);
+  const overviewCirclesRef = useRef<GoogleCircleInstance[]>([]);
+  const infoWindowRef = useRef<GoogleInfoWindowInstance | null>(null);
+  const pickerMarkerRef = useRef<GoogleMarkerInstance | null>(null);
   const onPinChangeRef = useRef<HubMapPickerModeProps["onPinChange"] | null>(null);
   const onSelectHubRef = useRef<HubMapOverviewProps["onSelectHub"] | null>(null);
   const onEditHubRef = useRef<HubMapOverviewProps["onEditHub"] | null>(null);
@@ -123,6 +237,7 @@ export function HubMapPicker(props: HubMapPickerProps) {
   }
 
   const [mapReady, setMapReady] = useState(false);
+  const [mapLoadError, setMapLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -156,18 +271,36 @@ export function HubMapPicker(props: HubMapPickerProps) {
   }, [props]);
 
   const reverseGeocodeCoords = useCallback(async (latNum: number, lngNum: number) => {
+    if (!GOOGLE_MAPS_API_KEY && !window.google?.maps?.Geocoder) return;
     setReversingPin(true);
     try {
-      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
-        latNum.toFixed(6)
-      )}&lon=${encodeURIComponent(lngNum.toFixed(6))}&addressdetails=1`;
-      const res = await fetch(url, {
-        headers: { Accept: "application/json" },
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as GeocodeCandidate;
-      if (!data?.display_name) return;
-      const extracted = extractLocalityAndAddress(data);
+      let firstResult: GoogleGeocodeResult | null = null;
+      if (window.google?.maps?.Geocoder) {
+        const geocoder = new window.google.maps.Geocoder();
+        firstResult = await new Promise<GoogleGeocodeResult | null>((resolve) => {
+          geocoder.geocode({ location: { lat: latNum, lng: lngNum } }, (results, status) => {
+            if (status === "OK" && results && results.length > 0) {
+              resolve(results[0]);
+            } else {
+              resolve(null);
+            }
+          });
+        });
+      } else if (GOOGLE_MAPS_API_KEY) {
+        const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${encodeURIComponent(
+          `${latNum.toFixed(6)},${lngNum.toFixed(6)}`
+        )}&key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = (await res.json()) as { status?: string; results?: GoogleGeocodeResult[] };
+          if (data.status === "OK" && Array.isArray(data.results) && data.results.length > 0) {
+            firstResult = data.results[0];
+          }
+        }
+      }
+
+      if (!firstResult?.formatted_address) return;
+      const extracted = extractLocalityAndAddressFromGoogle(firstResult);
       setDetectedSuggestion({
         lat: latNum.toFixed(6),
         lng: lngNum.toFixed(6),
@@ -181,67 +314,53 @@ export function HubMapPicker(props: HubMapPickerProps) {
     }
   }, []);
 
-  // Initialize Leaflet instance once on client
+  // Initialize Google Maps instance once on client
   useEffect(() => {
-    if (isJsdomEnv || !mapContainerRef.current) return;
+    if (isJsdomEnv || !mapContainerRef.current || !GOOGLE_MAPS_API_KEY) {
+      return;
+    }
     let cancelled = false;
+    let clickListener: GoogleMapsEventListener | null = null;
 
     const initMap = async () => {
       try {
-        const L = (await import("leaflet")).default;
+        const gmaps = await loadGoogleMapsScript(GOOGLE_MAPS_API_KEY);
         if (cancelled || !mapContainerRef.current) return;
-        leafletRef.current = L;
 
-        const map = L.map(mapContainerRef.current, {
+        gmapsRef.current = gmaps;
+        setMapLoadError(null);
+
+        const map = new gmaps.Map(mapContainerRef.current, {
           center: DEFAULT_INDIA_CENTER,
           zoom: 5,
-          zoomControl: true,
+          mapTypeControl: false,
+          streetViewControl: false,
+          fullscreenControl: true,
         });
 
-        const googleLayer = L.tileLayer(
-          "https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}",
-          {
-            subdomains: ["0", "1", "2", "3"],
-            maxZoom: 20,
-            attribution: "&copy; Google Maps",
-          }
-        );
-        const osmFallbackLayer = L.tileLayer(
-          "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-          {
-            maxZoom: 19,
-            attribution: "&copy; OpenStreetMap contributors",
-          }
-        );
-
-        let fallbackAttached = false;
-        googleLayer.on("tileerror", () => {
-          if (!fallbackAttached && mapInstanceRef.current) {
-            fallbackAttached = true;
-            osmFallbackLayer.addTo(mapInstanceRef.current);
-          }
-        });
-        googleLayer.addTo(map);
-
-        const group = L.layerGroup().addTo(map);
-        layerGroupRef.current = group;
+        infoWindowRef.current = new gmaps.InfoWindow();
         mapInstanceRef.current = map;
 
         if (props.mode === "picker") {
-          map.on("click", (ev: import("leaflet").LeafletMouseEvent) => {
-            const latStr = ev.latlng.lat.toFixed(6);
-            const lngStr = ev.latlng.lng.toFixed(6);
-            onPinChangeRef.current?.({ lat: latStr, lng: lngStr });
-            void reverseGeocodeCoords(ev.latlng.lat, ev.latlng.lng);
+          clickListener = map.addListener("click", (ev) => {
+            if (!ev.latLng) return;
+            const latNum = ev.latLng.lat();
+            const lngNum = ev.latLng.lng();
+            onPinChangeRef.current?.({
+              lat: latNum.toFixed(6),
+              lng: lngNum.toFixed(6),
+            });
+            void reverseGeocodeCoords(latNum, lngNum);
           });
         }
 
         setMapReady(true);
-        setTimeout(() => {
-          map.invalidateSize();
-        }, 120);
-      } catch {
-        // Ignore headless / offline Leaflet setup errors
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setMapLoadError(
+            err instanceof Error ? err.message : "Unable to load Google Maps."
+          );
+        }
       }
     };
 
@@ -249,12 +368,21 @@ export function HubMapPicker(props: HubMapPickerProps) {
 
     return () => {
       cancelled = true;
-      pickerMarkerRef.current = null;
-      layerGroupRef.current = null;
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
+      clickListener?.remove();
+      overviewMarkersRef.current.forEach((m) => m.setMap(null));
+      overviewMarkersRef.current = [];
+      overviewCirclesRef.current.forEach((c) => c.setMap(null));
+      overviewCirclesRef.current = [];
+      if (pickerMarkerRef.current) {
+        pickerMarkerRef.current.setMap(null);
+        pickerMarkerRef.current = null;
       }
+      infoWindowRef.current?.close();
+      infoWindowRef.current = null;
+      if (mapInstanceRef.current && gmapsRef.current) {
+        gmapsRef.current.event.clearInstanceListeners(mapInstanceRef.current);
+      }
+      mapInstanceRef.current = null;
       setMapReady(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -263,134 +391,160 @@ export function HubMapPicker(props: HubMapPickerProps) {
   // Sync overview hub pins
   useEffect(() => {
     if (props.mode !== "overview" || !mapReady) return;
-    const L = leafletRef.current;
+    const gmaps = gmapsRef.current;
     const map = mapInstanceRef.current;
-    const group = layerGroupRef.current;
-    if (!L || !map || !group) return;
+    if (!gmaps || !map) return;
 
-    group.clearLayers();
+    overviewMarkersRef.current.forEach((m) => m.setMap(null));
+    overviewMarkersRef.current = [];
+    overviewCirclesRef.current.forEach((c) => c.setMap(null));
+    overviewCirclesRef.current = [];
 
     if (overviewPinnedHubs.length === 0) {
-      map.setView(DEFAULT_INDIA_CENTER, 5);
+      map.setCenter(DEFAULT_INDIA_CENTER);
+      map.setZoom(5);
       return;
     }
 
-    const bounds: [number, number][] = [];
+    const bounds = new gmaps.LatLngBounds();
 
     overviewPinnedHubs.forEach((hub) => {
       const latNum = Number(hub.lat);
       const lngNum = Number(hub.lng);
-      bounds.push([latNum, lngNum]);
+      const pos: GoogleLatLngLiteral = { lat: latNum, lng: lngNum };
+      bounds.extend(pos);
 
       const isSelected = props.selectedHubId === hub.id;
       const isActive = hub.isActive !== false;
       const color = isActive ? "#FF5A1F" : "#6B6667";
 
-      const icon = L.divIcon({
-        className: "",
-        html: createPinHtml(color, isSelected, hub.name),
-        iconSize: [28, 36],
-        iconAnchor: [0, 0],
+      const marker = new gmaps.Marker({
+        map,
+        position: pos,
+        title: hub.name,
       });
 
-      const marker = L.marker([latNum, lngNum], { icon }).addTo(group);
-
-      L.circle([latNum, lngNum], {
+      const circle = new gmaps.Circle({
+        map,
+        center: pos,
         radius: 3000,
-        color,
-        weight: isSelected ? 2 : 1,
-        opacity: isSelected ? 0.55 : 0.25,
+        strokeColor: color,
+        strokeOpacity: isSelected ? 0.65 : 0.3,
+        strokeWeight: isSelected ? 2 : 1,
         fillColor: color,
-        fillOpacity: isSelected ? 0.12 : 0.05,
-      }).addTo(group);
-
-      const popupEl = document.createElement("div");
-      popupEl.style.minWidth = "190px";
-      popupEl.innerHTML = `
-        <div style="font-family:sans-serif;font-size:12px;color:#111111;">
-          <div style="font-weight:700;margin-bottom:2px;">${escapeHtml(hub.name)}</div>
-          <div style="color:#6B6667;font-size:11px;margin-bottom:4px;">${escapeHtml(
-            hub.locality || hub.address || ""
-          )}</div>
-          <div style="font-family:monospace;font-size:10px;color:#6B6667;margin-bottom:6px;">
-            ${latNum.toFixed(4)}, ${lngNum.toFixed(4)} • ${
-              hub.deliveryMinutes ?? hub.slaMinutes ?? 30
-            } min SLA
-          </div>
-        </div>
-      `;
-
-      if (onEditHubRef.current) {
-        const editBtn = document.createElement("button");
-        editBtn.type = "button";
-        editBtn.textContent = "Edit Hub Pin";
-        editBtn.style.cssText =
-          "padding:4px 8px;border-radius:6px;background:#FF5A1F;color:#fff;font-size:11px;font-weight:600;border:none;cursor:pointer;";
-        editBtn.onclick = () => onEditHubRef.current?.(hub);
-        popupEl.appendChild(editBtn);
-      }
-
-      marker.bindPopup(popupEl);
-      marker.on("click", () => {
-        onSelectHubRef.current?.(hub);
+        fillOpacity: isSelected ? 0.14 : 0.06,
       });
+
+      const openHubInfo = () => {
+        const infoWindow = infoWindowRef.current;
+        if (!infoWindow) return;
+        const popupEl = document.createElement("div");
+        popupEl.style.minWidth = "190px";
+        popupEl.innerHTML = `
+          <div style="font-family:sans-serif;font-size:12px;color:#111111;">
+            <div style="font-weight:700;margin-bottom:2px;">${escapeHtml(hub.name)}</div>
+            <div style="color:#6B6667;font-size:11px;margin-bottom:4px;">${escapeHtml(
+              hub.locality || hub.address || ""
+            )}</div>
+            <div style="font-family:monospace;font-size:10px;color:#6B6667;margin-bottom:6px;">
+              ${latNum.toFixed(4)}, ${lngNum.toFixed(4)} • ${
+                hub.deliveryMinutes ?? hub.slaMinutes ?? 30
+              } min SLA
+            </div>
+          </div>
+        `;
+
+        if (onEditHubRef.current) {
+          const editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.textContent = "Edit Hub Pin";
+          editBtn.style.cssText =
+            "padding:4px 8px;border-radius:6px;background:#FF5A1F;color:#fff;font-size:11px;font-weight:600;border:none;cursor:pointer;";
+          editBtn.onclick = () => onEditHubRef.current?.(hub);
+          popupEl.appendChild(editBtn);
+        }
+
+        infoWindow.setContent(popupEl);
+        infoWindow.open({ anchor: marker, map });
+      };
+
+      marker.addListener("click", () => {
+        onSelectHubRef.current?.(hub);
+        openHubInfo();
+      });
+
+      overviewMarkersRef.current.push(marker);
+      overviewCirclesRef.current.push(circle);
 
       if (isSelected) {
-        marker.openPopup();
-        map.setView([latNum, lngNum], Math.max(map.getZoom(), 13), { animate: true });
+        openHubInfo();
+        map.panTo(pos);
+        map.setZoom(Math.max(map.getZoom() ?? 13, 13));
       }
     });
 
     if (!props.selectedHubId) {
-      if (bounds.length === 1) {
-        map.setView(bounds[0], 13);
+      if (overviewPinnedHubs.length === 1) {
+        map.setCenter({
+          lat: Number(overviewPinnedHubs[0].lat),
+          lng: Number(overviewPinnedHubs[0].lng),
+        });
+        map.setZoom(13);
       } else {
-        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
+        map.fitBounds(bounds, 36);
       }
     }
-  }, [props.mode, props.mode === "overview" ? props.selectedHubId : null, overviewPinnedHubs, mapReady]);
+  }, [
+    props.mode,
+    props.mode === "overview" ? props.selectedHubId : null,
+    overviewPinnedHubs,
+    mapReady,
+  ]);
 
   // Sync interactive picker marker with form lat/lng
   useEffect(() => {
     if (props.mode !== "picker" || !mapReady) return;
-    const L = leafletRef.current;
+    const gmaps = gmapsRef.current;
     const map = mapInstanceRef.current;
-    const group = layerGroupRef.current;
-    if (!L || !map || !group) return;
+    if (!gmaps || !map) return;
 
     if (!hasValidPickerCoords) {
       if (pickerMarkerRef.current) {
-        group.removeLayer(pickerMarkerRef.current);
+        pickerMarkerRef.current.setMap(null);
         pickerMarkerRef.current = null;
       }
       return;
     }
 
-    const pos: [number, number] = [pickerLatNum, pickerLngNum];
+    const pos: GoogleLatLngLiteral = { lat: pickerLatNum, lng: pickerLngNum };
     if (!pickerMarkerRef.current) {
-      const icon = L.divIcon({
-        className: "",
-        html: createPinHtml("#FF5A1F", true, "Hub Pin"),
-        iconSize: [28, 36],
-        iconAnchor: [0, 0],
+      const marker = new gmaps.Marker({
+        map,
+        position: pos,
+        draggable: true,
+        title: "Hub Pin",
       });
-      const marker = L.marker(pos, { icon, draggable: true }).addTo(group);
-      marker.on("dragend", () => {
-        const next = marker.getLatLng();
+      marker.addListener("dragend", () => {
+        const next = marker.getPosition();
+        if (!next) return;
+        const latNum = next.lat();
+        const lngNum = next.lng();
         onPinChangeRef.current?.({
-          lat: next.lat.toFixed(6),
-          lng: next.lng.toFixed(6),
+          lat: latNum.toFixed(6),
+          lng: lngNum.toFixed(6),
         });
-        void reverseGeocodeCoords(next.lat, next.lng);
+        void reverseGeocodeCoords(latNum, lngNum);
       });
       pickerMarkerRef.current = marker;
-      map.setView(pos, DEFAULT_CITY_ZOOM);
+      map.setCenter(pos);
+      map.setZoom(DEFAULT_CITY_ZOOM);
     } else {
-      pickerMarkerRef.current.setLatLng(pos);
-      if (map.getZoom() < 10) {
-        map.setView(pos, DEFAULT_CITY_ZOOM);
+      pickerMarkerRef.current.setPosition(pos);
+      if ((map.getZoom() ?? 0) < 10) {
+        map.setCenter(pos);
+        map.setZoom(DEFAULT_CITY_ZOOM);
       } else {
-        map.panTo(pos, { animate: true });
+        map.panTo(pos);
       }
     }
   }, [props.mode, hasValidPickerCoords, pickerLatNum, pickerLngNum, mapReady, reverseGeocodeCoords]);
@@ -398,20 +552,63 @@ export function HubMapPicker(props: HubMapPickerProps) {
   const handleGeocodeSearch = async () => {
     const q = searchQuery.trim();
     if (!q) return;
+    if (!GOOGLE_MAPS_API_KEY && !window.google?.maps?.Geocoder) {
+      setSearchError(
+        "Google Maps API key is not configured. Enter coordinates manually or set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY."
+      );
+      return;
+    }
+
     setSearching(true);
     setSearchError(null);
     try {
-      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&q=${encodeURIComponent(
-        q
-      )}`;
-      const res = await fetch(url, { headers: { Accept: "application/json" } });
-      if (!res.ok) {
-        throw new Error("Location lookup service temporarily unavailable.");
+      let rawResults: GoogleGeocodeResult[] = [];
+      if (window.google?.maps?.Geocoder) {
+        const geocoder = new window.google.maps.Geocoder();
+        rawResults = await new Promise<GoogleGeocodeResult[]>((resolve, reject) => {
+          geocoder.geocode({ address: q }, (results, status) => {
+            if (status === "OK" && results) {
+              resolve(results.slice(0, 5));
+            } else if (status === "ZERO_RESULTS") {
+              resolve([]);
+            } else {
+              reject(new Error("Google Maps geocoding service temporarily unavailable."));
+            }
+          });
+        });
+      } else {
+        const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(
+          q
+        )}&key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}`;
+        const res = await fetch(url);
+        if (!res.ok) {
+          throw new Error("Google Maps geocoding service temporarily unavailable.");
+        }
+        const data = (await res.json()) as { status?: string; results?: GoogleGeocodeResult[] };
+        rawResults = Array.isArray(data.results) ? data.results.slice(0, 5) : [];
       }
-      const list = (await res.json()) as GeocodeCandidate[];
-      setCandidates(Array.isArray(list) ? list : []);
-      if (!Array.isArray(list) || list.length === 0) {
-        setSearchError("No matching locations found. Try area name, city, or click directly on the map.");
+
+      const mapped: GeocodeCandidate[] = rawResults
+        .map((item, idx) => {
+          const loc = readLocationLiteral(item.geometry?.location);
+          if (!loc) return null;
+          const extracted = extractLocalityAndAddressFromGoogle(item);
+          return {
+            place_id: item.place_id || `${loc.lat}-${loc.lng}-${idx}`,
+            display_name: item.formatted_address || `${loc.lat}, ${loc.lng}`,
+            lat: loc.lat,
+            lng: loc.lng,
+            locality: extracted.locality,
+            address: extracted.address,
+          } as GeocodeCandidate;
+        })
+        .filter((x): x is GeocodeCandidate => x !== null);
+
+      setCandidates(mapped);
+      if (mapped.length === 0) {
+        setSearchError(
+          "No matching locations found. Try area name, city, or click directly on the map."
+        );
       }
     } catch (err: unknown) {
       setSearchError(err instanceof Error ? err.message : "Failed to search location.");
@@ -422,20 +619,17 @@ export function HubMapPicker(props: HubMapPickerProps) {
 
   const handleSelectCandidate = (candidate: GeocodeCandidate) => {
     if (props.mode !== "picker") return;
-    const latNum = Number(candidate.lat);
-    const lngNum = Number(candidate.lon);
-    if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return;
-    const extracted = extractLocalityAndAddress(candidate);
     props.onPinChange({
-      lat: latNum.toFixed(6),
-      lng: lngNum.toFixed(6),
-      locality: extracted.locality,
-      address: extracted.address,
+      lat: candidate.lat.toFixed(6),
+      lng: candidate.lng.toFixed(6),
+      locality: candidate.locality,
+      address: candidate.address,
     });
     setDetectedSuggestion(null);
     setCandidates([]);
     if (mapInstanceRef.current) {
-      mapInstanceRef.current.setView([latNum, lngNum], 15, { animate: true });
+      mapInstanceRef.current.panTo({ lat: candidate.lat, lng: candidate.lng });
+      mapInstanceRef.current.setZoom(15);
     }
   };
 
@@ -456,7 +650,8 @@ export function HubMapPicker(props: HubMapPickerProps) {
           lng: lngNum.toFixed(6),
         });
         if (mapInstanceRef.current) {
-          mapInstanceRef.current.setView([latNum, lngNum], 15, { animate: true });
+          mapInstanceRef.current.panTo({ lat: latNum, lng: lngNum });
+          mapInstanceRef.current.setZoom(15);
         }
         void reverseGeocodeCoords(latNum, lngNum);
         setLocatingGps(false);
@@ -469,6 +664,8 @@ export function HubMapPicker(props: HubMapPickerProps) {
     );
   };
 
+  const showFallbackOverlay = isJsdomEnv || !GOOGLE_MAPS_API_KEY || Boolean(mapLoadError);
+
   if (props.mode === "overview") {
     return (
       <div className="bg-white rounded-[10px] border border-[#E4E0DB] overflow-hidden shadow-xs">
@@ -479,20 +676,28 @@ export function HubMapPicker(props: HubMapPickerProps) {
               <span>Dark Store Coverage Map ({overviewPinnedHubs.length} pinned)</span>
             </h2>
             <p className="text-[11px] text-[#6B6667]">
-              Live database pins with 3 km dispatch radius. Click any marker or badge to inspect.
+              Google Maps live database pins with 3 km radius overlay. Click any marker or badge to inspect.
             </p>
           </div>
-          {overviewPinnedHubs.length > 0 && mapInstanceRef.current && (
+          {overviewPinnedHubs.length > 0 && mapInstanceRef.current && gmapsRef.current && (
             <button
               type="button"
               onClick={() => {
                 const map = mapInstanceRef.current;
-                if (!map || overviewPinnedHubs.length === 0) return;
-                const bounds = overviewPinnedHubs.map((h) => [Number(h.lat), Number(h.lng)] as [number, number]);
-                if (bounds.length === 1) {
-                  map.setView(bounds[0], 13);
+                const gmaps = gmapsRef.current;
+                if (!map || !gmaps || overviewPinnedHubs.length === 0) return;
+                if (overviewPinnedHubs.length === 1) {
+                  map.setCenter({
+                    lat: Number(overviewPinnedHubs[0].lat),
+                    lng: Number(overviewPinnedHubs[0].lng),
+                  });
+                  map.setZoom(13);
                 } else {
-                  map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
+                  const bounds = new gmaps.LatLngBounds();
+                  overviewPinnedHubs.forEach((h) =>
+                    bounds.extend({ lat: Number(h.lat), lng: Number(h.lng) })
+                  );
+                  map.fitBounds(bounds, 36);
                 }
               }}
               className="h-7 px-2.5 rounded-[6px] border border-[#E4E0DB] bg-white hover:bg-[#F7F7F5] text-[11px] font-medium text-[#111111]"
@@ -504,12 +709,31 @@ export function HubMapPicker(props: HubMapPickerProps) {
 
         <div className="relative h-[280px] w-full bg-[#F4F1EA]">
           <div ref={mapContainerRef} className="w-full h-full z-0" data-testid="hubs-overview-map" />
-          {isJsdomEnv && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center text-xs text-[#6B6667]">
-              <span>Interactive Map Canvas ({overviewPinnedHubs.length} hubs pinned)</span>
+          {showFallbackOverlay && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center text-xs text-[#6B6667] gap-2">
+              <span className="font-medium text-[#111111]">
+                {isJsdomEnv
+                  ? `Interactive Google Maps Canvas (${overviewPinnedHubs.length} hubs pinned)`
+                  : mapLoadError ||
+                    `Google Maps preview unavailable (set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY) — ${overviewPinnedHubs.length} hubs pinned`}
+              </span>
+              {!isJsdomEnv && overviewPinnedHubs.length > 0 && (
+                <div className="flex flex-wrap justify-center gap-1.5 max-w-lg">
+                  {overviewPinnedHubs.map((hub) => (
+                    <button
+                      key={hub.id}
+                      type="button"
+                      onClick={() => props.onSelectHub?.(hub)}
+                      className="px-2 py-1 rounded-[6px] border border-[#E4E0DB] bg-white hover:border-[#FF5A1F] text-[11px] text-[#111111]"
+                    >
+                      {hub.name} ({Number(hub.lat).toFixed(3)}, {Number(hub.lng).toFixed(3)})
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
-          {!isJsdomEnv && overviewPinnedHubs.length === 0 && (
+          {!showFallbackOverlay && overviewPinnedHubs.length === 0 && (
             <div className="pointer-events-none absolute inset-0 z-[400] flex items-center justify-center p-4">
               <div className="bg-white/95 backdrop-blur px-4 py-2.5 rounded-[8px] border border-[#E4E0DB] shadow-sm text-xs text-[#6B6667]">
                 No dark store hubs pinned yet. Click <strong className="text-[#111111]">Add Dark Store Hub</strong> to drop a pin on the map.
@@ -526,7 +750,7 @@ export function HubMapPicker(props: HubMapPickerProps) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-semibold text-[#111111] flex items-center gap-1.5">
           <Crosshair className="w-3.5 h-3.5 text-[#FF5A1F]" />
-          <span>Pin Hub Location on Map (click map or drag pin)</span>
+          <span>Pin Hub Location on Google Maps (click map or drag pin)</span>
         </span>
         <button
           type="button"
@@ -597,9 +821,12 @@ export function HubMapPicker(props: HubMapPickerProps) {
 
       <div className="relative h-56 w-full rounded-[8px] overflow-hidden border border-[#E4E0DB] bg-[#EAE6DF]">
         <div ref={mapContainerRef} className="w-full h-full z-0" data-testid="hub-picker-map" />
-        {isJsdomEnv && (
-          <div className="absolute inset-0 flex items-center justify-center text-xs text-[#6B6667]">
-            Map Pin Picker Canvas
+        {showFallbackOverlay && (
+          <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-xs text-[#6B6667]">
+            {isJsdomEnv
+              ? "Map Pin Picker Canvas"
+              : mapLoadError ||
+                "Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY to enable interactive Google Maps pin picking. Enter latitude and longitude below."}
           </div>
         )}
         {reversingPin && (

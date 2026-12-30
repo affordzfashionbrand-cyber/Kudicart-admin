@@ -171,25 +171,25 @@ export default function VendorReportsPage() {
                 <div className="p-3 rounded-[8px] bg-[#F7F7F5] border border-[#E4E0DB]">
                   <span className="text-[#6B6667]">Total Store Orders</span>
                   <p className="text-lg font-bold text-[#111111] mt-0.5">
-                    {report.orderSummary.totalOrders}
+                    {report.orderSummary?.totalOrders ?? 0}
                   </p>
                 </div>
                 <div className="p-3 rounded-[8px] bg-[#ECFDF5] border border-[#A7F3D0]">
                   <span className="text-[#20885A]">Delivered Orders</span>
                   <p className="text-lg font-bold text-[#20885A] mt-0.5">
-                    {report.orderSummary.deliveredCount}
+                    {report.orderSummary?.deliveredCount ?? 0}
                   </p>
                 </div>
                 <div className="p-3 rounded-[8px] bg-[#FFFBEB] border border-[#FDE68A]">
                   <span className="text-[#B45309]">Returned / Returning</span>
                   <p className="text-lg font-bold text-[#B45309] mt-0.5">
-                    {report.orderSummary.returnedCount}
+                    {report.orderSummary?.returnedCount ?? 0}
                   </p>
                 </div>
                 <div className="p-3 rounded-[8px] bg-[#FEF2F2] border border-[#FECACA]">
                   <span className="text-[#B91C1C]">Cancelled / Failed</span>
                   <p className="text-lg font-bold text-[#B91C1C] mt-0.5">
-                    {report.orderSummary.cancelledCount}
+                    {report.orderSummary?.cancelledCount ?? 0}
                   </p>
                 </div>
               </div>
@@ -197,13 +197,13 @@ export default function VendorReportsPage() {
 
             <div className="bg-white border border-[#E4E0DB] rounded-[10px] p-5 space-y-3">
               <h2 className="text-sm font-semibold text-[#111111]">Category Commission Rates</h2>
-              {report.categoryCommissions.length === 0 ? (
+              {(report.categoryCommissions || []).length === 0 ? (
                 <p className="text-xs text-[#6B6667] py-4">
                   No category-specific commission overrides configured.
                 </p>
               ) : (
                 <div className="divide-y divide-[#E4E0DB] text-xs">
-                  {report.categoryCommissions.map((cc) => (
+                  {(report.categoryCommissions || []).map((cc) => (
                     <div key={cc.categoryId} className="py-2 flex items-center justify-between">
                       <span className="font-medium text-[#111111]">{cc.categoryName}</span>
                       <span className="font-mono font-semibold text-[#FF5A1F]">
@@ -239,14 +239,14 @@ export default function VendorReportsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E4E0DB]">
-                  {report.recentTransactions.length === 0 ? (
+                  {(report.recentTransactions || []).length === 0 ? (
                     <tr>
                       <td colSpan={4} className="px-4 py-8 text-center text-[#6B6667]">
                         No settlement ledger entries recorded for your store yet.
                       </td>
                     </tr>
                   ) : (
-                    report.recentTransactions.map((tx) => (
+                    (report.recentTransactions || []).map((tx) => (
                       <tr key={tx.id} className="h-11 hover:bg-[#FAF9F6]">
                         <td className="px-4 font-mono text-[#6B6667] whitespace-nowrap">
                           {new Date(tx.createdAt).toLocaleDateString("en-IN")}

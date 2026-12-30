@@ -16,7 +16,7 @@ export default function LayoutBuilderPage() {
     try {
       setError(null);
       const data = await api.marketing.getSections();
-      setSections(data || []);
+      setSections(Array.isArray(data) ? data : []);
     } catch (err: any) {
       setError(err?.message || "Failed to load homepage sections.");
     } finally {

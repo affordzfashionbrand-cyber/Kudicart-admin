@@ -44,6 +44,21 @@ export const API_BASE_URL =
 
 const TOKEN_KEY = "kudicart_admin_token";
 const PROFILE_KEY = "kudicart_admin_profile";
+export const PORTAL_SESSION_COOKIE = "kudicart_portal_session";
+export const PORTAL_ROLE_COOKIE = "kudicart_portal_role";
+
+function setCookieValue(name: string, value: string, rememberMe: boolean): void {
+  if (typeof document === "undefined") return;
+  const maxAge = rememberMe ? "; Max-Age=2592000" : "";
+  const secure =
+    typeof window !== "undefined" && window.location?.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; SameSite=Lax${maxAge}${secure}`;
+}
+
+function clearCookieValue(name: string): void {
+  if (typeof document === "undefined") return;
+  document.cookie = `${name}=; Path=/; Max-Age=0; SameSite=Lax`;
+}
 
 export function getAuthToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -59,6 +74,7 @@ export function setAuthToken(token: string, rememberMe: boolean = true): void {
     sessionStorage.setItem(TOKEN_KEY, token);
     localStorage.removeItem(TOKEN_KEY);
   }
+  setCookieValue(PORTAL_SESSION_COOKIE, "1", rememberMe);
 }
 
 export function clearAuthToken(): void {
@@ -67,6 +83,8 @@ export function clearAuthToken(): void {
   localStorage.removeItem(PROFILE_KEY);
   sessionStorage.removeItem(TOKEN_KEY);
   sessionStorage.removeItem(PROFILE_KEY);
+  clearCookieValue(PORTAL_SESSION_COOKIE);
+  clearCookieValue(PORTAL_ROLE_COOKIE);
 }
 
 export function getStoredProfile(): any | null {
@@ -89,6 +107,10 @@ export function setStoredProfile(profile: any, rememberMe: boolean = true): void
   } else {
     sessionStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
     localStorage.removeItem(PROFILE_KEY);
+  }
+  const role = getPortalRole(profile);
+  if (role) {
+    setCookieValue(PORTAL_ROLE_COOKIE, role, rememberMe);
   }
 }
 
@@ -776,12 +798,6 @@ export const api = {
           method: "POST",
           body: JSON.stringify({ reason, expectedVersion }),
         }
-      );
-    },
-    retryAssignment: async (orderId: string) => {
-      return request<{ success: boolean; assignmentResult: any; order: any }>(
-        `/admin/orders/${orderId}/retry-assignment`,
-        { method: "POST" }
       );
     },
     reconcileReturn: async (orderId: string, note?: string) => {
